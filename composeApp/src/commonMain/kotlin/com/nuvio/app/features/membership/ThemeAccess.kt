@@ -32,9 +32,9 @@ fun resolveAppTheme(
             .filterValues(entitlements::includes)
             .keys
             .firstOrNull()
-            ?: AppTheme.CRIMSON
+            ?: AppTheme.GOLD
     }
-    return selectedTheme.takeIf { it in availableAppThemes(entitlements) } ?: AppTheme.CRIMSON
+    return selectedTheme.takeIf { it in availableAppThemes(entitlements) } ?: AppTheme.GOLD
 }
 
 fun resolveCustomThemeColors(colors: CustomThemeColors, memberTier: MemberTier?): CustomThemeColors =

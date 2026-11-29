@@ -298,7 +298,7 @@ fun HomeHeroSection(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(start = 18.dp, top = 46.dp),
-                    color = Color(0xFFE50914),
+                    color = MaterialTheme.colorScheme.primary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = 2.sp,
@@ -367,8 +367,8 @@ fun HomeHeroSection(
                                 ) {
                                     onItemClick?.invoke(currentItem)
                                 },
-                            color = Color.White,
-                            contentColor = Color.Black,
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
                             shape = RoundedCornerShape(4.dp),
                         ) {
                             Row(
