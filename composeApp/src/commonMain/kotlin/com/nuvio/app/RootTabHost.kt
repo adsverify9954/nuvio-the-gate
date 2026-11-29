@@ -1,10 +1,14 @@
 package com.nuvio.app
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -13,6 +17,7 @@ import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -79,6 +84,20 @@ private fun RootTabPane(
     val lifecycleOwner = rememberLifecycleOwner(
         maxLifecycle = if (active) Lifecycle.State.RESUMED else Lifecycle.State.CREATED,
     )
+    // Netflix-smooth tab switch: naya tab halka fade+scale ke saath aata hai.
+    val paneAlpha = remember { Animatable(1f) }
+    val paneScale = remember { Animatable(1f) }
+    LaunchedEffect(active) {
+        if (active) {
+            paneAlpha.snapTo(0.4f)
+            paneScale.snapTo(0.985f)
+            paneAlpha.animateTo(1f, tween(190, easing = FastOutSlowInEasing))
+            paneScale.animateTo(1f, tween(190, easing = FastOutSlowInEasing))
+        } else {
+            paneAlpha.snapTo(1f)
+            paneScale.snapTo(1f)
+        }
+    }
     CompositionLocalProvider(
         LocalLifecycleOwner provides lifecycleOwner,
         LocalScreenActive provides active,
@@ -86,7 +105,12 @@ private fun RootTabPane(
         stateHolder.SaveableStateProvider(tab.name) {
             Box(
                 Modifier.fillMaxSize()
-                    .graphicsLayer()
+                    .graphicsLayer {
+                        alpha = paneAlpha.value
+                        scaleX = paneScale.value
+                        scaleY = paneScale.value
+                        transformOrigin = TransformOrigin.Center
+                    }
                     .focusProperties { canFocus = active }
                     .pointerInput(active) {
                         if (!active) {

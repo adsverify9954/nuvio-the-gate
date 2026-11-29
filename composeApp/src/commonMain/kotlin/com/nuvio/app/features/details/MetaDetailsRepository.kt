@@ -165,6 +165,7 @@ object MetaDetailsRepository {
                     )
                     return@launch
                 }
+                if (lastMetaMissing) break // addon ne clearly bata diya: content missing
             }
 
             val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
@@ -274,6 +275,9 @@ object MetaDetailsRepository {
     private const val TMDB_ENRICH_TIMEOUT_MS = 5_000L
     private const val MDBLIST_ENRICH_TIMEOUT_MS = 5_000L
 
+    @Volatile
+    private var lastMetaMissing = false
+
     private suspend fun tryFetchMeta(
         manifest: AddonManifest,
         type: String,
@@ -292,6 +296,10 @@ object MetaDetailsRepository {
             log.d { "Fetching meta from: $url" }
             val payload = fetchAddonResponseText(url)
             log.d { "Raw payload length=${payload.length}, first 500 chars: ${payload.take(500)}" }
+            // Deleted/missing content: addon clearly "meta":null bhejta hai — fast-fail,
+            // baaki manifests/TMDB fallback turant chalne do (15s spinner nahi).
+            lastMetaMissing = payload.trim().matches(Regex("""\{\s*"meta"\s*:\s*null\s*}"""))
+            if (lastMetaMissing) return null
             val result = MetaDetailsParser.parse(payload)
             val tmdbEnriched = withTimeoutOrNull(TMDB_ENRICH_TIMEOUT_MS) {
                 TmdbMetadataService.enrichMeta(
