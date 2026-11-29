@@ -4,6 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -52,12 +53,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.ScreenActivityEffect
+import com.nuvio.app.core.ui.parseHexColor
 import com.nuvio.app.core.i18n.localizedByteUnit
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.network.NetworkStatusRepository
@@ -333,6 +336,30 @@ fun LibraryScreen(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             actions = {
                                 if (sourceMode == LibraryViewMode.Saved) {
+                                    // Netflix "My Netflix": active profile avatar header me
+                                    val libraryProfileState by ProfileRepository.state.collectAsStateWithLifecycle()
+                                    val activeProfile = libraryProfileState.activeProfile
+                                    val avatarBg = activeProfile?.avatarColorHex
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?.let { parseHexColor(it) }
+                                        ?.let { Color(it or 0xFF000000.toInt()) }
+                                        ?: MaterialTheme.colorScheme.primary
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(end = 12.dp)
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(avatarBg),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = activeProfile?.name?.trim()?.take(1)?.uppercase().orEmpty()
+                                                .ifEmpty { "G" },
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
                                     LibraryListManagementButton()
                                     val targetLayout = if (displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) {
                                         LibraryLayoutMode.VERTICAL

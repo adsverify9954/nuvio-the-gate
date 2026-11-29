@@ -417,7 +417,7 @@
     <string name="compose_nav_home">Home</string>
     <string name="compose_nav_library">My Netflix</string>
     <string name="compose_nav_profile">Profile</string>
-    <string name="compose_nav_search">Search</string>
+    <string name="compose_nav_search">New &amp; Hot</string>
     <string name="compose_player_audio_tracks">Audio Tracks</string>
     <string name="compose_player_audio_delay">Audio Delay</string>
     <string name="compose_player_audio_amplification">Amplification</string>
