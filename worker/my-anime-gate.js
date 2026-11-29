@@ -4299,13 +4299,10 @@ app.get("/manifest.json", (c) => {
     resources: ["catalog", "meta", "stream"],
     types: ["movie", "series"],
     catalogs: [
-      { type: "movie", id: "movies", name: "The Gate Movies", extraSupported: ["search"] },
-      { type: "series", id: "series", name: "The Gate Series", extraSupported: ["search"] },
-      { type: "series", id: "anime", name: "The Gate Anime", extraSupported: ["search"] },
-      { type: "series", id: "tv", name: "The Gate TV", extraSupported: ["search"] },
-      { type: "series", id: "kitsu_trending", name: "Anime \xB7 Trending", extraSupported: ["search"] },
-      { type: "series", id: "kitsu_popular", name: "Anime \xB7 Popular", extraSupported: ["search"] },
-      { type: "series", id: "kitsu_airing", name: "Anime \xB7 Airing", extraSupported: ["search"] }
+      { type: "movie", id: "movies", name: "The Gate Movies", extra: [{ name: "search" }] },
+      { type: "series", id: "series", name: "The Gate Series", extra: [{ name: "search" }] },
+      { type: "series", id: "anime", name: "The Gate Anime", extra: [{ name: "search" }] },
+      { type: "series", id: "tv", name: "The Gate TV", extra: [{ name: "search" }] }
     ],
     behaviorHints: { adult: false, p2p: false }
   });
