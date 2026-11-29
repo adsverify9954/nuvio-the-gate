@@ -2515,7 +2515,7 @@ app.get("/stream/:type/:id.json", async (c) => {
         if (host === "vidara") {
           // Ads-free: /api/stream se fresh HLS master.m3u8 → native player.
           // (6h cache \u2014 har request par external call stream ko 2-4s kar deta tha)
-          const direct = await cachedLink(env, "vidara:" + url, 6 * 60 * 60 * 1000, () => extractVidara(url));
+          const direct = await cachedLink(c.env, "vidara:" + url, 6 * 60 * 60 * 1000, () => extractVidara(url));
           if (direct) { finalUrl = direct; useWebview = false; }
           else { finalUrl = url; useWebview = true; }
         }
@@ -2553,7 +2553,7 @@ app.get("/stream/:type/:id.json", async (c) => {
             const key = c.env.UFOLOAD_API_KEY || c.env.UFOLOAD_KEY;
             if (key) {
               // 2h cache \u2014 /links POST har request par na chale (perf)
-              const playback = await cachedLink(env, "ufo:" + ufId, 2 * 60 * 60 * 1000, async () => {
+              const playback = await cachedLink(c.env, "ufo:" + ufId, 2 * 60 * 60 * 1000, async () => {
                 const ctrl = new AbortController();
                 const timer = setTimeout(() => ctrl.abort(), 15000);
                 try {
