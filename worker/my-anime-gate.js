@@ -2229,6 +2229,65 @@ async function extractPageTitle(url) {
   }
 }
 __name(extractPageTitle, "extractPageTitle");
+var KITSU_BASE = "https://kitsu.io/api/edge";
+var kitsuCache = /* @__PURE__ */ new Map();
+async function kitsuGet(path) {
+  const hit = kitsuCache.get(path);
+  if (hit && Date.now() - hit.at < 30 * 60 * 1e3)
+    return hit.body;
+  try {
+    const r = await fetch(KITSU_BASE + path, { headers: { Accept: "application/vnd.api+json" } });
+    if (!r.ok) {
+      console.error("kitsu http", r.status);
+      return null;
+    }
+    const j = await r.json();
+    if (!j?.data)
+      return null;
+    kitsuCache.set(path, { body: j, at: Date.now() });
+    return j;
+  } catch (e) {
+    console.error("kitsu fetch", String(e).slice(0, 120));
+    return null;
+  }
+}
+__name(kitsuGet, "kitsuGet");
+var tmdbSearchCache = /* @__PURE__ */ new Map();
+async function tmdbSearchTvId(env, name) {
+  const key2 = name.toLowerCase().trim();
+  if (tmdbSearchCache.has(key2))
+    return tmdbSearchCache.get(key2) ?? null;
+  const apiKey = env.TMDB_API_KEY;
+  if (!apiKey || !key2)
+    return null;
+  try {
+    const r = await fetchJson(`https://api.themoviedb.org/3/search/tv?api_key=${apiKey}&query=${encodeURIComponent(name)}&page=1`);
+    const res = r.json?.results ?? [];
+    const id = res.length ? Number(res[0].id) : null;
+    tmdbSearchCache.set(key2, id);
+    try {
+      await env.DB.prepare("INSERT INTO sync_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind("tvsrch:" + key2, JSON.stringify({ id, at: Date.now() })).run();
+    } catch {
+    }
+    return id;
+  } catch {
+    return null;
+  }
+}
+__name(tmdbSearchTvId, "tmdbSearchTvId");
+function kitsuMeta(a) {
+  const at = a.attributes || {};
+  return {
+    id: `kitsu:${a.id}`,
+    type: "series",
+    name: at.canonicalTitle || at.titles?.en || at.titles?.en_jp || `Anime ${a.id}`,
+    poster: at.posterImage?.large || at.posterImage?.original || at.posterImage?.tiny || null,
+    background: at.coverImage?.original || at.posterImage?.original || null,
+    description: String(at.synopsis || "").slice(0, 600),
+    releaseInfo: String(at.startDate || "").slice(0, 4) || void 0
+  };
+}
+__name(kitsuMeta, "kitsuMeta");
 var SCHEMA_V = "5";
 var schemaReady = false;
 var staleCheckAt = 0;
@@ -4243,7 +4302,10 @@ app.get("/manifest.json", (c) => {
       { type: "movie", id: "movies", name: "The Gate Movies", extraSupported: ["search"] },
       { type: "series", id: "series", name: "The Gate Series", extraSupported: ["search"] },
       { type: "series", id: "anime", name: "The Gate Anime", extraSupported: ["search"] },
-      { type: "series", id: "tv", name: "The Gate TV", extraSupported: ["search"] }
+      { type: "series", id: "tv", name: "The Gate TV", extraSupported: ["search"] },
+      { type: "series", id: "kitsu_trending", name: "Anime \xB7 Trending", extraSupported: ["search"] },
+      { type: "series", id: "kitsu_popular", name: "Anime \xB7 Popular", extraSupported: ["search"] },
+      { type: "series", id: "kitsu_airing", name: "Anime \xB7 Airing", extraSupported: ["search"] }
     ],
     behaviorHints: { adult: false, p2p: false }
   });
@@ -4260,6 +4322,26 @@ app.get("/catalog/:type/:id.json", async (c) => {
   const cachedCat = catalogMemCache.get(ckey);
   if (cachedCat && Date.now() - cachedCat.at < 6e4) {
     return c.json({ metas: cachedCat.body });
+  }
+  if (id === "kitsu_trending" || id === "kitsu_popular" || id === "kitsu_airing") {
+    const akey = `kitsu:${id}:${q || ""}`;
+    const hit = catalogMemCache.get(akey);
+    if (hit && Date.now() - hit.at < 30 * 60 * 1e3)
+      return c.json({ metas: hit.body });
+    let data = null;
+    if (q && q.trim())
+      data = await kitsuGet(`/anime?filter[text]=${encodeURIComponent(q.trim())}&page[limit]=50`);
+    else if (id === "kitsu_popular")
+      data = await kitsuGet(`/anime?sort=-userCount&page[limit]=50`);
+    else if (id === "kitsu_airing")
+      data = await kitsuGet(`/anime?filter[status]=current&sort=-userCount&page[limit]=50`);
+    else
+      data = await kitsuGet(`/trending/anime?limit=50`);
+    const rows = data?.data ?? [];
+    const metas2 = rows.map(kitsuMeta);
+    if (metas2.length)
+      catalogMemCache.set(akey, { body: metas2, at: Date.now() });
+    return c.json({ metas: metas2 });
   }
   let sql = "SELECT * FROM media_items WHERE is_active=1 AND type=?";
   const params = [type];
@@ -4304,6 +4386,33 @@ app.get("/meta/:type/:id.json", async (c) => {
     if (await isSyncStale(c.env)) {
       c.executionCtx.waitUntil(triggerSync(c.env));
     }
+    let kitsuMetaPath = null;
+    try {
+      kitsuMetaPath = decodeURIComponent(c.req.path).match(/^\/meta\/series\/kitsu:(\d+)\.json$/);
+    } catch {
+    }
+    if (kitsuMetaPath) {
+      const kid = parseInt(kitsuMetaPath[1], 10);
+      const j = await kitsuGet(`/anime/${kid}`);
+      const at = j?.data?.attributes || {};
+      if (!at.canonicalTitle && !at.titles)
+        return c.json({ meta: null });
+      const name = at.canonicalTitle || at.titles?.en || at.titles?.en_jp || `Anime ${kid}`;
+      const eps = Math.min(Math.max(at.episodeCount || 12, 1), 200);
+      const videos2 = [];
+      for (let n = 1; n <= eps; n++)
+        videos2.push({ id: `kitsu:${kid}:S1E${n}`, title: `${name} E${n}`, season: 1, episode: n });
+      return c.json({ meta: {
+        id: `kitsu:${kid}`,
+        type: "series",
+        name,
+        poster: at.posterImage?.large || at.posterImage?.original || null,
+        background: at.coverImage?.original || null,
+        description: String(at.synopsis || "").slice(0, 800),
+        genres: [],
+        videos: videos2
+      } });
+    }
     const pm = c.req.path.match(/^\/meta\/(movie|series)\/(.+)\.json$/);
     const m = pm ? decodeURIComponent(pm[2] ?? "").match(/^(?:tmdb:)?(\d+)$/) : null;
     if (!pm || !m)
@@ -4344,14 +4453,37 @@ app.get("/stream/:type/:id.json", async (c) => {
     await ensureSchema(c.env.DB);
     const pm = c.req.path.match(/^\/stream\/(movie|series)\/(.+)\.json$/);
     const raw2 = pm ? decodeURIComponent(pm[2] ?? "") : "";
-    const m = raw2.match(/^(?:tmdb:)?(\d+)(?::(?:[Ss](\d+)[Ee](\d+)|(\d+):(\d+)))?$/);
+    const kitsuMatch = raw2.match(/^kitsu:(\d+)(?::(?:[Ss](\d+)[Ee](\d+)|(\d+):(\d+)))?$/);
+    const m = kitsuMatch ?? raw2.match(/^(?:tmdb:)?(\d+)(?::(?:[Ss](\d+)[Ee](\d+)|(\d+):(\d+)))?$/);
     if (!pm || !m)
       return c.json({ streams: [] });
     const type = pm[1];
     const tmdbId = parseInt(m[1], 10);
     const season = m[2] != null ? parseInt(m[2], 10) : m[4] != null ? parseInt(m[4], 10) : null;
     const episode = m[3] != null ? parseInt(m[3], 10) : m[5] != null ? parseInt(m[5], 10) : null;
-    const { results: rows } = await c.env.DB.prepare("SELECT * FROM media_items WHERE tmdb_id=? AND type=? ORDER BY season, episode").bind(tmdbId, type).all();
+    let rows;
+    if (kitsuMatch) {
+      const kid = parseInt(kitsuMatch[1], 10);
+      const j = await kitsuGet(`/anime/${kid}`);
+      const at = j?.data?.attributes || {};
+      const en = String(at.titles?.en || "").trim();
+      const canon = String(at.canonicalTitle || "").trim();
+      const jp = String(at.titles?.en_jp || "").trim();
+      let rowsArr = [];
+      for (const cand of [en, canon, jp].filter((x) => x.length > 2)) {
+        const tid = await tmdbSearchTvId(c.env, cand);
+        if (!tid)
+          continue;
+        const q = await c.env.DB.prepare("SELECT * FROM media_items WHERE tmdb_id=? AND type=? ORDER BY season, episode").bind(tid, "series").all();
+        if ((q.results || []).length) {
+          rowsArr = q.results;
+          break;
+        }
+      }
+      rows = rowsArr;
+    } else {
+      rows = (await c.env.DB.prepare("SELECT * FROM media_items WHERE tmdb_id=? AND type=? ORDER BY season, episode").bind(tmdbId, type).all()).results;
+    }
     let matches = season != null && episode != null ? rows.filter((r) => Number(r.season) === season && Number(r.episode) === episode) : rows.filter((r) => r.season == null && r.episode == null);
     if (matches.length === 0 && season == null && episode == null) {
       matches = rows;
@@ -4374,8 +4506,9 @@ app.get("/stream/:type/:id.json", async (c) => {
           useWebview = true;
         }
         if (host === "streamtape") {
-          const mxRef = url.match(/\/v2\/([A-Za-z0-9]+)\.mp4/i)?.[1];
-          finalUrl = mxRef ? "https://mxdrop.click/e/" + mxRef : url;
+          const stCode = url.match(/streamtape\.com\/v\/([A-Za-z0-9]+)/i)?.[1] ?? url.match(/streamtape\.com\/e\/([A-Za-z0-9]+)/i)?.[1] ?? url.match(/\/v2\/([A-Za-z0-9]+)\.mp4/i)?.[1];
+          if (stCode)
+            finalUrl = "https://streamtape.com/e/" + stCode;
           useWebview = true;
         }
         if (host === "mixdrop") {

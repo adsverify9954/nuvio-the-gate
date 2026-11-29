@@ -308,6 +308,57 @@ async function extractPageTitle(url: string): Promise<string | null> {
 
 // Perf: schema/sync-stale checks aur external link lookups ek hi D1/HTTP round trip
 // har request par ho rahe the \u2014 ye caches unhe per-isolate cheap banate hain.
+// Kitsu API \u2014 anime catalogs (AniStation-style; public, no key, 30min cache)
+const KITSU_BASE = "https://kitsu.io/api/edge";
+const kitsuCache = new Map<string, { body: any; at: number }>();
+async function kitsuGet(path: string): Promise<any | null> {
+  const hit = kitsuCache.get(path);
+  if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.body;
+  try {
+    const r = await fetch(KITSU_BASE + path, { headers: { Accept: "application/vnd.api+json" } });
+    if (!r.ok) { console.error("kitsu http", r.status); return null; }
+    const j: any = await r.json();
+    if (!j?.data) return null;
+    kitsuCache.set(path, { body: j, at: Date.now() });
+    return j;
+  } catch (e) {
+    console.error("kitsu fetch", String(e).slice(0, 120));
+    return null;
+  }
+}
+const tmdbSearchCache = new Map<string, number | null>();
+async function tmdbSearchTvId(env: Env, name: string): Promise<number | null> {
+  const key = name.toLowerCase().trim();
+  if (tmdbSearchCache.has(key)) return tmdbSearchCache.get(key) ?? null;
+  const apiKey = env.TMDB_API_KEY;
+  if (!apiKey || !key) return null;
+  try {
+    const r = await fetchJson(`https://api.themoviedb.org/3/search/tv?api_key=${apiKey}&query=${encodeURIComponent(name)}&page=1`);
+    const res: any[] = r.json?.results ?? [];
+    const id = res.length ? Number(res[0].id) : null;
+    tmdbSearchCache.set(key, id);
+    try {
+      await env.DB.prepare("INSERT INTO sync_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        .bind("tvsrch:" + key, JSON.stringify({ id, at: Date.now() })).run();
+    } catch {}
+    return id;
+  } catch {
+    return null;
+  }
+}
+
+function kitsuMeta(a: any): any {
+  const at = a.attributes || {};
+  return {
+    id: `kitsu:${a.id}`, type: "series",
+    name: at.canonicalTitle || at.titles?.en || at.titles?.en_jp || `Anime ${a.id}`,
+    poster: at.posterImage?.large || at.posterImage?.original || at.posterImage?.tiny || null,
+    background: at.coverImage?.original || at.posterImage?.original || null,
+    description: String(at.synopsis || "").slice(0, 600),
+    releaseInfo: String(at.startDate || "").slice(0, 4) || undefined,
+  };
+}
+
 const SCHEMA_V = "5"; // DDL badle to number badhao
 let schemaReady = false;
 let staleCheckAt = 0;
@@ -337,6 +388,26 @@ async function cachedLink(env: Env, key: string, ttlMs: number, fn: () => Promis
       .bind("lnk:" + key, JSON.stringify({ u, at: now })).run();
   } catch {}
   return u;
+}
+
+/** Streamtape API se direct CDN mp4 (native playback). 3-4h valid, kisi bhi IP se chalega. */
+async function streamtapeDirect(env: Env, code: string): Promise<string | null> {
+  const login = env.STREAMTAPE_USER;
+  const pass = env.STREAMTAPE_KEY;
+  if (!login || !pass || !code) return null;
+  try {
+    const t = await fetchJson(`https://api.streamtape.com/file/dlticket?file=${encodeURIComponent(code)}&login=${encodeURIComponent(login)}&key=${encodeURIComponent(pass)}`);
+    if (Number(t.json?.status) !== 200) return null;
+    const ticket = String(t.json?.result?.ticket || "");
+    const wait = Number(t.json?.result?.wait_time) || 5;
+    await new Promise((r) => setTimeout(r, Math.min(12, Math.max(4, wait)) * 1000));
+    if (!ticket) return null;
+    const d = await fetchJson(`https://api.streamtape.com/file/dl?file=${encodeURIComponent(code)}&ticket=${encodeURIComponent(ticket)}`);
+    if (Number(d.json?.status) !== 200) return null;
+    return String(d.json?.result?.url || "") || null;
+  } catch {
+    return null;
+  }
 }
 
 async function ensureSchema(db: D1Database): Promise<string[]> {
@@ -2355,6 +2426,9 @@ app.get("/manifest.json", (c) => {
       { type: "series", id: "series", name: "The Gate Series", extraSupported: ["search"] },
       { type: "series", id: "anime", name: "The Gate Anime", extraSupported: ["search"] },
       { type: "series", id: "tv", name: "The Gate TV", extraSupported: ["search"] },
+      { type: "series", id: "kitsu_trending", name: "Anime \u00b7 Trending", extraSupported: ["search"] },
+      { type: "series", id: "kitsu_popular", name: "Anime \u00b7 Popular", extraSupported: ["search"] },
+      { type: "series", id: "kitsu_airing", name: "Anime \u00b7 Airing", extraSupported: ["search"] },
     ],
     behaviorHints: { adult: false, p2p: false },
   });
@@ -2375,6 +2449,21 @@ app.get("/catalog/:type/:id.json", async (c) => {
   const cachedCat = catalogMemCache.get(ckey);
   if (cachedCat && Date.now() - cachedCat.at < 60_000) {
     return c.json({ metas: cachedCat.body }); // 60s cache \u2014 home har baar 4s D1+build me nahi atka
+  }
+  // Kitsu anime catalogs (AniStation-style): trending / popular / airing / search
+  if (id === "kitsu_trending" || id === "kitsu_popular" || id === "kitsu_airing") {
+    const akey = `kitsu:${id}:${q || ""}`;
+    const hit = catalogMemCache.get(akey);
+    if (hit && Date.now() - hit.at < 30 * 60 * 1000) return c.json({ metas: hit.body });
+    let data: any = null;
+    if (q && q.trim()) data = await kitsuGet(`/anime?filter[text]=${encodeURIComponent(q.trim())}&page[limit]=50`);
+    else if (id === "kitsu_popular") data = await kitsuGet(`/anime?sort=-userCount&page[limit]=50`);
+    else if (id === "kitsu_airing") data = await kitsuGet(`/anime?filter[status]=current&sort=-userCount&page[limit]=50`);
+    else data = await kitsuGet(`/trending/anime?limit=50`);
+    const rows = data?.data ?? [];
+    const metas = rows.map(kitsuMeta);
+    if (metas.length) catalogMemCache.set(akey, { body: metas, at: Date.now() });
+    return c.json({ metas });
   }
   let sql = "SELECT * FROM media_items WHERE is_active=1 AND type=?";
   const params: unknown[] = [type];
@@ -2418,6 +2507,27 @@ app.get("/meta/:type/:id.json", async (c) => {
     }
     // NOTE: Hono names a param with a suffix (":id.json") literally "id.json",
     // so c.req.param("id") is undefined. Parse the id from the raw path.
+    // Kitsu anime detail (kitsu:<id>.json) \u2014 AniStation-style catalogs.
+    let kitsuMetaPath: RegExpMatchArray | null = null;
+    try { kitsuMetaPath = decodeURIComponent(c.req.path).match(/^\/meta\/series\/kitsu:(\d+)\.json$/); } catch {}
+    if (kitsuMetaPath) {
+      const kid = parseInt(kitsuMetaPath[1], 10);
+      const j = await kitsuGet(`/anime/${kid}`);
+      const at = j?.data?.attributes || {};
+      if (!at.canonicalTitle && !at.titles) return c.json({ meta: null });
+      const name = at.canonicalTitle || at.titles?.en || at.titles?.en_jp || `Anime ${kid}`;
+      const eps = Math.min(Math.max(at.episodeCount || 12, 1), 200);
+      const videos = [];
+      for (let n = 1; n <= eps; n++) videos.push({ id: `kitsu:${kid}:S1E${n}`, title: `${name} E${n}`, season: 1, episode: n });
+      return c.json({ meta: {
+        id: `kitsu:${kid}`, type: "series", name,
+        poster: at.posterImage?.large || at.posterImage?.original || null,
+        background: at.coverImage?.original || null,
+        description: String(at.synopsis || "").slice(0, 800),
+        genres: [],
+        videos,
+      } });
+    }
     const pm = c.req.path.match(/^\/meta\/(movie|series)\/(.+)\.json$/);
     const m = pm ? decodeURIComponent(pm[2] ?? "").match(/^(?:tmdb:)?(\d+)$/) : null;
     if (!pm || !m) return c.json({ meta: null });
@@ -2459,15 +2569,37 @@ app.get("/stream/:type/:id.json", async (c) => {
     // Episode ids come in three shapes:
     //   324502:S01E07 | tmdb:324502:S1E7  (Stremio / addon style)
     //   tmdb:324502:1:7                  (app internal style)
-    const m = raw.match(/^(?:tmdb:)?(\d+)(?::(?:[Ss](\d+)[Ee](\d+)|(\d+):(\d+)))?$/);
+    const kitsuMatch = raw.match(/^kitsu:(\d+)(?::(?:[Ss](\d+)[Ee](\d+)|(\d+):(\d+)))?$/);
+    const m = kitsuMatch ?? raw.match(/^(?:tmdb:)?(\d+)(?::(?:[Ss](\d+)[Ee](\d+)|(\d+):(\d+)))?$/);
     if (!pm || !m) return c.json({ streams: [] });
     const type = pm[1] as MediaType;
     const tmdbId = parseInt(m[1], 10);
     const season = m[2] != null ? parseInt(m[2], 10) : m[4] != null ? parseInt(m[4], 10) : null;
     const episode = m[3] != null ? parseInt(m[3], 10) : m[5] != null ? parseInt(m[5], 10) : null;
 
-    const { results: rows } = await c.env.DB.prepare("SELECT * FROM media_items WHERE tmdb_id=? AND type=? ORDER BY season, episode")
-      .bind(tmdbId, type).all<any>();
+    // Kitsu id (kitsu:<kid>:S1E<n>) \u2014 Kitsu title se D1 uploads match karo.
+    let rows: any[];
+    if (kitsuMatch) {
+      const kid = parseInt(kitsuMatch[1], 10);
+      const j = await kitsuGet(`/anime/${kid}`);
+      const at = j?.data?.attributes || {};
+      // Title candidates -> TMDB TV search -> D1 rows (existing uploads pipeline)
+      const en = String(at.titles?.en || "").trim();
+      const canon = String(at.canonicalTitle || "").trim();
+      const jp = String(at.titles?.en_jp || "").trim();
+      let rowsArr: any[] = [];
+      for (const cand of [en, canon, jp].filter((x) => x.length > 2)) {
+        const tid = await tmdbSearchTvId(c.env, cand);
+        if (!tid) continue;
+        const q = await c.env.DB.prepare("SELECT * FROM media_items WHERE tmdb_id=? AND type=? ORDER BY season, episode")
+          .bind(tid, "series").all<any>();
+        if ((q.results || []).length) { rowsArr = q.results; break; }
+      }
+      rows = rowsArr;
+    } else {
+      rows = (await c.env.DB.prepare("SELECT * FROM media_items WHERE tmdb_id=? AND type=? ORDER BY season, episode")
+        .bind(tmdbId, type).all<any>()).results;
+    }
 
     // Filter requested episode rows in JS (robust against null binding quirks).
     let matches = season != null && episode != null
@@ -2497,12 +2629,12 @@ app.get("/stream/:type/:id.json", async (c) => {
           useWebview = true;
         }
         if (host === "streamtape") {
-          // Stored direct mp4 (a-delivery*.mxcontent.net/v2/<ref>.mp4) expire hota hai \u2014
-          // ref recover karke mxdrop embed banao; app device-side resolve karti hai.
-          // Embed URL milne par bhi app device-side resolve karti hai \u2014 Cloudflare edge
-          // IPs streamtape/mxdrop dono ke liye 403/blocked hain (verified 2026-11-10).
-          const mxRef = url.match(/\/v2\/([A-Za-z0-9]+)\.mp4/i)?.[1];
-          finalUrl = mxRef ? ("https://mxdrop.click/e/" + mxRef) : url;
+          // Streamtape dl-links IP-bound hote hain (worker ticket = CF IP → device 403).
+          // Mirror embed de do (mxdrop = streamtape family) — app device IP se resolve karta hai.
+          const stCode = url.match(/streamtape\.com\/v\/([A-Za-z0-9]+)/i)?.[1]
+            ?? url.match(/streamtape\.com\/e\/([A-Za-z0-9]+)/i)?.[1]
+            ?? url.match(/\/v2\/([A-Za-z0-9]+)\.mp4/i)?.[1];
+          if (stCode) finalUrl = "https://streamtape.com/e/" + stCode;
           useWebview = true;
         }
         if (host === "mixdrop") {
