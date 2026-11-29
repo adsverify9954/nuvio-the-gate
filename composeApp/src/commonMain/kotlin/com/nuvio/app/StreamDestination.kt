@@ -829,9 +829,18 @@ internal fun StreamDestination(
                         )
                     }
                 }
+            if (opened) {
+                StreamsRepository.cancelLoading()
+            }
+            }
+            // LuluStream: player MSE/blob use karta hai — capture handoff galat URL pakadta hai.
+            // Capture OFF, WebView me hi inline chalao.
+            if (webviewUrl.contains("lplaygo", ignoreCase = true) || webviewUrl.contains("lulustream", ignoreCase = true)) {
+                val opened = TheGateWebviewPlatform.openAbyssStream(webviewUrl)
                 if (opened) {
                     StreamsRepository.cancelLoading()
                 }
+                return
             }
             if (webviewUrl.isNativeResolvableEmbed()) {
                 streamRouteScope.launch {
