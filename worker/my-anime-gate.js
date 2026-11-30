@@ -5586,6 +5586,30 @@ app.get("/debug/fixtitle", async (c) => {
     return c.json({ ok: false, error: String(e) }, 500);
   }
 });
+app.get("/debug/ufoinfo/:id", async (c) => {
+  try {
+    const id = String(c.req.param("id") || "").replace(/[^A-Za-z0-9]/g, "");
+    const key2 = c.env.UFOLOAD_API_KEY || c.env.UFOLOAD_KEY;
+    if (!id || !key2)
+      return c.json({ ok: false, error: "bad params" }, 400);
+    const r = await fetch("https://ufoload.com/api/v1/files/" + id, {
+      headers: { Authorization: "Bearer " + key2, Accept: "application/json" }
+    });
+    const j = await r.json().catch(() => null);
+    const d = j?.data || j?.result || j;
+    return c.json({
+      ok: r.ok,
+      id,
+      name: String(d?.name || d?.title || d?.filename || ""),
+      size: Number(d?.size || 0),
+      status: String(d?.status || ""),
+      keys: d && typeof d === "object" ? Object.keys(d).slice(0, 20) : [],
+      raw: JSON.stringify(j ?? {}).slice(0, 400)
+    });
+  } catch (e) {
+    return c.json({ ok: false, error: String(e).slice(0, 120) }, 200);
+  }
+});
 app.get("/debug/tmdbsearch", async (c) => {
   try {
     const q = String(c.req.query("q") || "").trim();
@@ -6286,7 +6310,7 @@ async function validateLinks(env, limit) {
   let rows = [];
   try {
     const { results } = await db.prepare(
-      "SELECT id, streamtape_url, mixdrop_url, ufoload_url, vidara_url FROM media_items WHERE is_active=1 ORDER BY id LIMIT ? OFFSET ?"
+      "SELECT id, streamtape_url, mixdrop_url, ufoload_url, vidara_url, lulustream_url, byse_url FROM media_items WHERE is_active=1 ORDER BY id LIMIT ? OFFSET ?"
     ).bind(limit, cur).all();
     rows = results || [];
   } catch {
@@ -6295,7 +6319,7 @@ async function validateLinks(env, limit) {
     cur = 0;
     try {
       const { results } = await db.prepare(
-        "SELECT id, streamtape_url, mixdrop_url, ufoload_url, vidara_url FROM media_items WHERE is_active=1 ORDER BY id LIMIT ? OFFSET 0"
+        "SELECT id, streamtape_url, mixdrop_url, ufoload_url, vidara_url, lulustream_url, byse_url FROM media_items WHERE is_active=1 ORDER BY id LIMIT ? OFFSET 0"
       ).bind(limit).all();
       rows = results || [];
     } catch {
@@ -6322,9 +6346,12 @@ async function validateLinks(env, limit) {
     const mx = String(r.mixdrop_url || "");
     const uf = String(r.ufoload_url || "");
     const vd = String(r.vidara_url || "");
+    const lu = String(r.lulustream_url || "");
+    const bs = String(r.byse_url || "");
     let stDead = false, mxDead = false, ufDead = false, vdDead = false;
+    let luDead = false, bsDead = false;
     let stMismatch = false, mxMismatch = false;
-    let stRef = "", mxRef = "", ufId = "", vdRef = "";
+    let stRef = "", mxRef = "", ufId = "", vdRef = "", luRef = "", bsRef = "";
     if (st.includes("streamtape") && login && stKey) {
       const ref = st.match(/\/(?:e|v|f|file)\/([A-Za-z0-9]+)/)?.[1] || "";
       if (ref) {
@@ -6366,6 +6393,7 @@ async function validateLinks(env, limit) {
         }
       }
     }
+    let ufMismatch = false;
     if (uf && ufKey) {
       const fid = uf.match(/\/files\/([A-Za-z0-9]+)/)?.[1] || "";
       if (fid) {
@@ -6377,6 +6405,17 @@ async function validateLinks(env, limit) {
           });
           if (res.status === 404 || res.status === 410)
             ufDead = true;
+        } catch {
+        }
+        try {
+          const fi = await fetch(`https://ufoload.com/api/v1/files/${fid}`, {
+            headers: { Authorization: "Bearer " + ufKey, Accept: "application/json" }
+          });
+          const fj = await fi.json().catch(() => null);
+          const nm = String(fj?.file?.name || "");
+          const k = rowKeyOfName(nm);
+          if (k && k !== String(r.id))
+            ufMismatch = true;
         } catch {
         }
       }
@@ -6399,6 +6438,52 @@ async function validateLinks(env, limit) {
         }
       }
     }
+    if (lu) {
+      const code = lu.match(/(?:lplaygo\.com|lulustream\.com)\/e\/([A-Za-z0-9]+)/i)?.[1] || "";
+      if (code) {
+        luRef = code;
+        try {
+          const lk = await luluKey(env);
+          if (lk) {
+            const j = await fetchJson(`https://api.lulustream.com/api/file/info?key=${encodeURIComponent(lk)}&file_code=${encodeURIComponent(code)}`);
+            const msg = String(j.json?.msg || "");
+            const arr = j.json?.result;
+            if (j.ok && j.json) {
+              const row = Array.isArray(arr) ? arr[0] : arr;
+              if (j.json.success === false || /not\s*found|deleted|removed/i.test(msg))
+                luDead = true;
+              else if (row && String(row.status || "").toLowerCase() === "deleted")
+                luDead = true;
+            }
+          }
+        } catch {
+        }
+      }
+    }
+    if (bs) {
+      const code = bs.match(/\/(?:e|f|v)\/([A-Za-z0-9]+)/i)?.[1] || "";
+      if (code) {
+        bsRef = code;
+        try {
+          const bk = await byseKey(env);
+          if (bk) {
+            const j = await fetchJson(`https://api.byse.sx/file/info?key=${encodeURIComponent(bk)}&file_code=${encodeURIComponent(code)}`);
+            const msg = String(j.json?.msg || "");
+            if (j.ok && j.json) {
+              if (/not\s*found|deleted|removed/i.test(msg))
+                bsDead = true;
+              else {
+                const res = j.json?.result;
+                const row = Array.isArray(res) ? res[0] : res;
+                if (row && (row.file_active === 0 || String(row.status || "").toLowerCase() === "deleted"))
+                  bsDead = true;
+              }
+            }
+          }
+        } catch {
+        }
+      }
+    }
     if (stDead && stRef)
       stmts.push(db.prepare("INSERT INTO sync_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind("deadref:streamtape:" + stRef, "1"));
     if (mxDead && mxRef)
@@ -6407,6 +6492,10 @@ async function validateLinks(env, limit) {
       stmts.push(db.prepare("INSERT INTO sync_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind("deadref:ufoload:" + ufId, "1"));
     if (vdDead && vdRef)
       stmts.push(db.prepare("INSERT INTO sync_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind("deadref:vidara:" + vdRef, "1"));
+    if (luDead && luRef)
+      stmts.push(db.prepare("INSERT INTO sync_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind("deadref:lulustream:" + luRef, "1"));
+    if (bsDead && bsRef)
+      stmts.push(db.prepare("INSERT INTO sync_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind("deadref:byse:" + bsRef, "1"));
     if (stDead) {
       stmts.push(db.prepare("UPDATE media_items SET streamtape_url='' WHERE id=?").bind(r.id));
       cleared++;
@@ -6423,12 +6512,24 @@ async function validateLinks(env, limit) {
       stmts.push(db.prepare("UPDATE media_items SET vidara_url='' WHERE id=?").bind(r.id));
       cleared++;
     }
+    if (luDead) {
+      stmts.push(db.prepare("UPDATE media_items SET lulustream_url='' WHERE id=?").bind(r.id));
+      cleared++;
+    }
+    if (bsDead) {
+      stmts.push(db.prepare("UPDATE media_items SET byse_url='' WHERE id=?").bind(r.id));
+      cleared++;
+    }
     if (stMismatch) {
       stmts.push(db.prepare("UPDATE media_items SET streamtape_url='' WHERE id=?").bind(r.id));
       cleared++;
     }
     if (mxMismatch) {
       stmts.push(db.prepare("UPDATE media_items SET mixdrop_url='' WHERE id=?").bind(r.id));
+      cleared++;
+    }
+    if (ufMismatch) {
+      stmts.push(db.prepare("UPDATE media_items SET ufoload_url='' WHERE id=?").bind(r.id));
       cleared++;
     }
   }
