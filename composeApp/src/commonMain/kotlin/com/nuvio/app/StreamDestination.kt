@@ -842,7 +842,12 @@ internal fun StreamDestination(
                 }
                 return
             }
-            if (webviewUrl.isNativeResolvableEmbed()) {
+            // Streamtape: OkHttp fetch device network par timeout khaata hai (Cloudflare
+            // TLS fingerprint), isliye native resolve skip karke seedha WebView capture
+            // chalao — wahan se asli CDN URL turant mil jata hai.
+            val streamtapeHost = webviewUrl.contains("streamtape", ignoreCase = true) ||
+                webviewUrl.contains("stape.io", ignoreCase = true)
+            if (webviewUrl.isNativeResolvableEmbed() && !streamtapeHost) {
                 streamRouteScope.launch {
                     println("RESOLV start $webviewUrl")
                     val resolved = NativeStreamResolver.resolve(webviewUrl)

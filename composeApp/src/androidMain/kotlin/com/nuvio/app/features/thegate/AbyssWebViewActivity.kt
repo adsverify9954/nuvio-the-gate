@@ -191,12 +191,45 @@ class AbyssWebViewActivity : ComponentActivity() {
                     })();""",
                     null,
                 )
+                // Streamtape: page ka apna JS `robotlink` div me asli signed URL
+                // (`//streamtape.to/get_video?id=..&token=..`) likhta hai. Wahi seedha
+                // utha lo — isse ad/popup ka intezaar nahi karna padta aur video turant
+                // native player me chali jaati hai.
+                view?.evaluateJavascript(
+                    """(function(){
+                        var tries = 0;
+                        var t = setInterval(function(){
+                            tries++;
+                            try {
+                                var el = document.getElementById('robotlink');
+                                var s = el ? (el.innerHTML || el.textContent || '') : '';
+                                s = (s || '').replace(/\s+/g, '');
+                                if (s) {
+                                    if (s.indexOf('//') === 0) s = 'https:' + s;
+                                    else if (/^get_video/i.test(s)) s = location.origin + '/' + s;
+                                    else if (s.charAt(0) === '/') s = location.origin + s;
+                                    if (/^https?:/i.test(s) && s.toLowerCase().indexOf('get_video') >= 0) {
+                                        clearInterval(t);
+                                        window.$BRIDGE_NAME.onMedia(s);
+                                        return;
+                                    }
+                                }
+                            } catch (e) {}
+                            if (tries > 25) clearInterval(t);
+                        }, 400);
+                    })();""",
+                    null,
+                )
             }
 
             override fun shouldOverrideUrlLoading(
                 view: WebView,
                 request: WebResourceRequest,
             ): Boolean {
+                // tg://, intent://, market:// jaise external schemes ad popups se aate
+                // hain — inhe block karo, warna player chhod kar doosri app khul jaati hai.
+                val scheme = request.url.scheme?.lowercase()
+                if (scheme != null && scheme != "http" && scheme != "https") return true
                 val host = request.url.host?.lowercase() ?: return false
                 lastPageUrl = request.url.toString()
                 val allowed = isNavigationAllowed(host)
