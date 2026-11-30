@@ -83,6 +83,9 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.core.i18n.localizedEpisodeTitle
 
+// Multi-audio: current track language pill label me dikhane ke liye (runtime se provide hota hai).
+internal val LocalPlayerAudioLabel = androidx.compose.runtime.compositionLocalOf<String?> { null }
+
 @Composable
 internal fun PlayerControlsShell(
     title: String,
@@ -751,7 +754,7 @@ private fun ProgressControls(
                         onClick = onSubtitleClick,
                     )
                     PlayerActionPillButton(
-                        label = stringResource(Res.string.compose_player_audio),
+                        label = LocalPlayerAudioLabel.current ?: stringResource(Res.string.compose_player_audio),
                         painter = audioPainter,
                         onClick = onAudioClick,
                     )

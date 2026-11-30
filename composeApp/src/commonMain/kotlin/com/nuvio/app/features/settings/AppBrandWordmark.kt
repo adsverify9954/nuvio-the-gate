@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
@@ -30,23 +31,21 @@ internal fun AppBrandWordmark(
     contentDescription: String? = null,
     icon: AppIconOption? = null,
 ) {
-    val resource = rememberAppBrandWordmarkResource(icon)
-    val environment = rememberResourceEnvironment()
-    val bitmap by produceState(AppBrandWordmarkCache[resource], resource, environment) {
-        if (value == null) value = AppBrandWordmarkCache.load(resource, environment)
-    }
-    val loaded = bitmap
-    val painter = if (loaded != null) {
-        remember(loaded) { BitmapPainter(loaded) }
-    } else {
-        painterResource(resource)
-    }
-    Image(
-        painter = painter,
-        contentDescription = contentDescription,
+    // The Gate wordmark (gold on black) \u2014 replaces the upstream Nuvio logo.
+    androidx.compose.foundation.layout.Box(
         modifier = modifier,
-        contentScale = ContentScale.Fit,
-    )
+        contentAlignment = androidx.compose.ui.Alignment.CenterStart,
+    ) {
+        androidx.compose.material3.Text(
+            text = "THE GATE",
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Black,
+                letterSpacing = 2.sp,
+            ),
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable
