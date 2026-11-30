@@ -9,14 +9,15 @@ internal actual fun createApiHttpClient(): HttpClient = HttpClient(OkHttp) {
     expectSuccess = false
     install(HttpTimeout) {
         requestTimeoutMillis = 30_000
-        connectTimeoutMillis = 15_000
+        connectTimeoutMillis = 10_000
         socketTimeoutMillis = 30_000
     }
     engine {
         config {
+            dns(IPv4FirstDns())
             followRedirects(false)
             followSslRedirects(false)
-            retryOnConnectionFailure(false)
+            retryOnConnectionFailure(true)
         }
         addInterceptor(NetworkErrorInterceptor())
     }

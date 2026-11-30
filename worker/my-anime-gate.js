@@ -2564,9 +2564,6 @@ async function extractStreamtape(inputUrl, pageUrl, cookieJar, env) {
   const signed = text.match(/https?:[^'"]*\/get_video\?[^'"]*/i);
   if (signed)
     return signed[0];
-  const relSigned = text.match(/(\/streamtape\.com\/get_video\?[^"'<>\s]+)/i);
-  if (relSigned)
-    return fixRel(relSigned[1]);
   const exprRe = /getElementById\(['"]robotlink['"]\)\.innerHTML\s*=\s*['"]([^'"]*)['"]\s*\+\s*\('([^']*)'\)((?:\.substring\(\d+\))+)/g;
   let em, lastExpr = null;
   while ((em = exprRe.exec(text)) !== null)
@@ -2578,6 +2575,9 @@ async function extractStreamtape(inputUrl, pageUrl, cookieJar, env) {
       s = s.substring(n);
     return fixRel(lastExpr[1] + s);
   }
+  const relSigned = text.match(/(\/streamtape\.com\/get_video\?[^"'<>\s]+)/i);
+  if (relSigned)
+    return fixRel(relSigned[1]);
   const robot = text.match(/id="(?:robotlink|botlink|ideoolink)"[^>]*>([^<]+)</i);
   if (robot)
     return fixRel(robot[1].trim());
@@ -4077,6 +4077,7 @@ app.get("/stream/:type/:id.json", async (c) => {
       matches = rows;
     }
     const streams = [];
+    let stResolved = 0;
     for (const item of matches) {
       for (const host of Object.keys(HOST_FIELD)) {
         if (HIDDEN_HOSTS.has(host))
@@ -4094,7 +4095,14 @@ app.get("/stream/:type/:id.json", async (c) => {
         }
         if (host === "streamtape") {
           const mxRef = url.match(/\/v2\/([A-Za-z0-9]+)\.mp4/i)?.[1];
-          finalUrl = mxRef ? "https://mxdrop.click/e/" + mxRef : url;
+          const stRef = url.match(/(?:streamtape\.(?:com|to|net)|stape\.io)\/(?:e|v|embed)\/([A-Za-z0-9]+)/i)?.[1] || url.match(/\/get_video\?id=([A-Za-z0-9]+)/i)?.[1];
+          if (mxRef) {
+            finalUrl = "https://mxdrop.click/e/" + mxRef;
+          } else if (stRef) {
+            finalUrl = "https://streamtape.to/e/" + stRef + "/";
+          } else {
+            finalUrl = url;
+          }
           useWebview = true;
         }
         if (host === "mixdrop") {
@@ -4419,6 +4427,44 @@ app.get("/proxy/st/:embedId", async (c) => {
   const embedId = c.req.param("embedId") ?? "";
   if (!/^[A-Za-z0-9]+$/.test(embedId))
     return c.text("bad id", 400);
+  if (c.req.query("debug") != null) {
+    let dbg = null;
+    try {
+      dbg = await extractStreamtape("https://streamtape.com/e/" + embedId + "/", void 0, { value: "" }, c.env);
+    } catch (e) {
+      dbg = "ERR " + String(e);
+    }
+    return c.json({ embedId, direct: dbg });
+  }
+  if (c.req.query("probe") != null) {
+    const jar = { value: "" };
+    let direct = null;
+    try {
+      direct = await extractStreamtape("https://streamtape.com/e/" + embedId + "/", void 0, jar, c.env);
+    } catch (e) {
+      return c.json({ error: String(e) });
+    }
+    if (!direct)
+      return c.json({ error: "no direct" });
+    const mobile = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
+    const variants = [
+      { name: "base", h: { Referer: "https://streamtape.com/", Origin: "https://streamtape.com", "User-Agent": userAgent(c.env) } },
+      { name: "noOrigin", h: { Referer: "https://streamtape.com/", "User-Agent": userAgent(c.env) } },
+      { name: "mobile", h: { Referer: "https://streamtape.com/", "User-Agent": mobile } },
+      { name: "cookie", h: { Referer: "https://streamtape.com/", Origin: "https://streamtape.com", "User-Agent": userAgent(c.env), ...jar.value ? { Cookie: jar.value } : {} } }
+    ];
+    const out = [];
+    for (const v of variants) {
+      try {
+        const resp = await fetch(direct, { headers: { ...v.h, Range: "bytes=0-1023" } });
+        const t = await resp.text();
+        out.push({ name: v.name, status: resp.status, ctype: resp.headers.get("content-type"), snippet: t.slice(0, 160) });
+      } catch (e) {
+        out.push({ name: v.name, error: String(e) });
+      }
+    }
+    return c.json({ direct, cookie: jar.value.slice(0, 120), out });
+  }
   let direct = null;
   let stCookies = "";
   try {

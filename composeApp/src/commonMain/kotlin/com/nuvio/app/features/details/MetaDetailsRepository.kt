@@ -298,7 +298,10 @@ object MetaDetailsRepository {
             log.d { "Raw payload length=${payload.length}, first 500 chars: ${payload.take(500)}" }
             // Deleted/missing content: addon clearly "meta":null bhejta hai — fast-fail,
             // baaki manifests/TMDB fallback turant chalne do (15s spinner nahi).
-            lastMetaMissing = payload.trim().matches(Regex("""\{\s*"meta"\s*:\s*null\s*}"""))
+            // NOTE: pehle yahan Regex("""\{\s*"meta"...}""") tha jo Android par
+            // PatternSyntaxException ("near index 26") throw karke meta null kar deta tha.
+            val compactMeta = payload.filterNot { it.isWhitespace() }
+            lastMetaMissing = compactMeta == "{\"meta\":null}"
             if (lastMetaMissing) return null
             val result = MetaDetailsParser.parse(payload)
             val tmdbEnriched = withTimeoutOrNull(TMDB_ENRICH_TIMEOUT_MS) {

@@ -1,5 +1,6 @@
 package com.nuvio.app.features.thegate
 
+import com.nuvio.app.core.network.IPv4FirstDns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -7,7 +8,8 @@ import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
 private val sharedOkHttp = OkHttpClient.Builder()
-    .connectTimeout(20, TimeUnit.SECONDS)
+    .dns(IPv4FirstDns())
+    .connectTimeout(12, TimeUnit.SECONDS)
     .readTimeout(20, TimeUnit.SECONDS)
     .followRedirects(true)
     .followSslRedirects(true)
