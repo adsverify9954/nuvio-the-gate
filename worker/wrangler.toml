@@ -1,13 +1,18 @@
-# Deploy: wrangler deploy --no-bundle --keep-vars
 name = "my-anime-gate"
-main = "my-anime-gate.js"
+main = "src/index.ts"
 compatibility_date = "2024-11-01"
-
-[triggers]
-# every 2 min: D1 free tier read budget bachane ke liye (pehle har minute tha)
-crons = ["*/2 * * * *"]
 
 [[d1_databases]]
 binding = "DB"
-database_name = "the-gate"
+database_name = "anime-db"
 database_id = "aeb45760-6f5d-488a-aecd-2532fca0561a"
+
+[triggers]
+crons = ["*/20 * * * *"]
+
+[vars]
+ADDON_NAME = "The Gate"
+ADDON_DESCRIPTION = "Your private Nuvio catalog"
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+CRON_ENABLED = "true"
+MIXDROP_EMAIL = "vsati9954@gmail.com"

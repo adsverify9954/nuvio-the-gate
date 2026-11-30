@@ -2237,7 +2237,8 @@ async function runSync(env: Env): Promise<number> {
 // sync stale hai, to yahin background me runSync chala dete hain.
 let syncInFlight: Promise<number> | null = null;
 let syncStartedAt = 0;
-function triggerSync(env: Env): Promise<number> {
+let lastRunStartedAt = 0;
+function triggerSync(env: Env, force = false): Promise<number> {
   const now = Date.now();
   // STUCK-RUN GUARD: agar pichla run 4+ min se "in flight" hai (dead-host 15s
   // timeouts se listing crawl hoti hai) to use abandon karke naya run start karo —
@@ -2245,6 +2246,8 @@ function triggerSync(env: Env): Promise<number> {
   // naye uploads kabhi ingest nahi hote.
   if (syncInFlight && now - syncStartedAt > 240000) syncInFlight = null;
   if (!syncInFlight) {
+    if (!force && now - lastRunStartedAt < 10 * 60 * 1000) return Promise.resolve(0);
+    lastRunStartedAt = now;
     syncStartedAt = now;
     syncInFlight = runSync(env)
       .catch(async (e) => {
@@ -2263,7 +2266,7 @@ function triggerSync(env: Env): Promise<number> {
   return syncInFlight;
 }
 
-const SYNC_STALE_MS = 5 * 60 * 1000;
+const SYNC_STALE_MS = 25 * 60 * 1000;
 async function isSyncStale(env: Env): Promise<boolean> {
   const now = Date.now();
   if (now - staleCheckAt < 60_000) return staleCached; // 60s me ek hi D1 read
@@ -2447,6 +2450,17 @@ app.get("/catalog/:type/:id.json", async (c) => {
   if (cachedCat && Date.now() - cachedCat.at < 60_000) {
     return c.json({ metas: cachedCat.body }); // 60s cache \u2014 home har baar 4s D1+build me nahi atka
   }
+  // D1-backed catalog cache: module-cache miss par 500-row scan ki jagah 1-row read.
+  try {
+    const cc = await c.env.DB.prepare("SELECT value FROM sync_state WHERE key=?").bind("catcache:" + ckey).first<any>();
+    if (cc?.value) {
+      const j = JSON.parse(String(cc.value));
+      if (j && Array.isArray(j.metas) && typeof j.at === "number" && Date.now() - j.at < 5 * 60 * 1000 && j.metas.length) {
+        catalogMemCache.set(ckey, { body: j.metas, at: j.at });
+        return c.json({ metas: j.metas });
+      }
+    }
+  } catch {}
   // Kitsu anime catalogs (AniStation-style): trending / popular / airing / search
   if (id === "kitsu_trending" || id === "kitsu_popular" || id === "kitsu_airing") {
     const akey = `kitsu:${id}:${q || ""}`;
@@ -2491,6 +2505,12 @@ app.get("/catalog/:type/:id.json", async (c) => {
     };
   });
   catalogMemCache.set(ckey, { body: metas, at: Date.now() });
+  if (!q) {
+    try {
+      await c.env.DB.prepare("INSERT INTO sync_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        .bind("catcache:" + ckey, JSON.stringify({ metas, at: Date.now() })).run();
+    } catch {}
+  }
   return c.json({ metas });
 });
 

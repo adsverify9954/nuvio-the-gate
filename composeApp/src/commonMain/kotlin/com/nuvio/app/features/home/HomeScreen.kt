@@ -2039,7 +2039,7 @@ private fun HomeChipRow(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(18.dp))
-                    .background(if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
+                    .background(if (active) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color(0xFF1E1E1E))
                     .clickable { onSelect(value) }
                     .padding(horizontal = 18.dp, vertical = 8.dp),
             ) {

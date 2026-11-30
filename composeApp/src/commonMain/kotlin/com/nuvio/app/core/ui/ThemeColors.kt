@@ -19,17 +19,17 @@ data class ThemeColorPalette(
 object ThemeColors {
 
     val Gold = ThemeColorPalette(
-        secondary = Color(0xFFD8B71C),
-        secondaryVariant = Color(0xFFA8890F),
-        accentGradient = listOf(Color(0xFFD8B71C), Color(0xFFA8890F)),
-        nativeAccentHex = "#D8B71C",
-        onSecondary = Color(0xFF111111),
-        onSecondaryVariant = Color(0xFF111111),
-        focusRing = Color(0xFFF2D95C),
-        focusBackground = Color(0xFF3A3212),
+        secondary = Color(0xFFFFC300),
+        secondaryVariant = Color(0xFFE6B000),
+        accentGradient = listOf(Color(0xFFFFC300), Color(0xFFE6B000)),
+        nativeAccentHex = "#FFC300",
+        onSecondary = Color(0xFF000000),
+        onSecondaryVariant = Color(0xFF000000),
+        focusRing = Color(0xFFFFE259),
+        focusBackground = Color(0xFF332A00),
         background = Color(0xFF000000),
-        backgroundElevated = Color(0xFF141414),
-        backgroundCard = Color(0xFF181818),
+        backgroundElevated = Color(0xFF111111),
+        backgroundCard = Color(0xFF111111),
     )
 
     val Jade = ThemeColorPalette(
