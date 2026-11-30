@@ -166,11 +166,11 @@ var getPattern = /* @__PURE__ */ __name((label, next) => {
         patternCache[cacheKey] = next && next[0] !== ":" && next[0] !== "*" ? [
           cacheKey,
           match2[1],
-          new RegExp(`^(?:${match2[2]})(?=/${next})`)
+          new RegExp(`^${match2[2]}(?=/${next})`)
         ] : [
           label,
           match2[1],
-          new RegExp(`^(?:${match2[2]})$`)
+          new RegExp(`^${match2[2]}$`)
         ];
       else
         patternCache[cacheKey] = [
@@ -199,7 +199,7 @@ var tryDecode = /* @__PURE__ */ __name((str, decoder) => {
 var decodeURIWithPreservedPercent = /* @__PURE__ */ __name((value) => decodeURI(value.includes("%25") ? value.replace(/%25/g, "%2525") : value), "decodeURIWithPreservedPercent");
 var getPath = /* @__PURE__ */ __name((request) => {
   const url = request.url;
-  const start = url.charCodeAt(0) === 47 ? 0 : url.indexOf("/", url.indexOf(":") + 4);
+  const start = url.indexOf("/", url.indexOf(":") + 4);
   let i = start;
   for (; i < url.length; i++) {
     const charCode = url.charCodeAt(i);
@@ -1890,13 +1890,11 @@ var Node3 = /* @__PURE__ */ __name(class Node4 {
       if (isParam)
         possibleKeys.add(pattern[1]);
     }
-    const methodMap = createNullObject();
-    methodMap[method] = {
+    curNode.#methods.push({ [method]: {
       handler,
       possibleKeys: [...possibleKeys],
       score: ++order
-    };
-    curNode.#methods.push(methodMap);
+    } });
   }
   #pushHandlerSets(handlerSets, node, method, nodeParams, params) {
     for (let i = 0, len = node.#methods.length; i < len; i++) {
@@ -2038,9 +2036,7 @@ var HOST_HEADERS = {
   ufoload: { Referer: "https://ufoload.io/", Origin: "https://ufoload.io" },
   abyss: { Referer: "https://player.abyssplayer.com/", Origin: "https://player.abyssplayer.com" },
   byse: { Referer: "https://bysetayico.com/", Origin: "https://bysetayico.com" },
-  doodstream: { Referer: "https://doodstream.com/", Origin: "https://doodstream.com" },
-  vidara: { Referer: "https://vidara.to/", Origin: "https://vidara.to" },
-  lulustream: { Referer: "https://lulustream.com/", Origin: "https://lulustream.com" }
+  doodstream: { Referer: "https://doodstream.com/", Origin: "https://doodstream.com" }
 };
 var HOST_FIELD = {
   streamtape: "streamtape_url",
@@ -2050,8 +2046,6 @@ var HOST_FIELD = {
   abyss: "abyss_url",
   byse: "byse_url",
   doodstream: "doodstream_url",
-  vidara: "vidara_url",
-  lulustream: "lulustream_url",
   earnvids: "earnvids_url"
 };
 var HOST_LABEL = {
@@ -2062,11 +2056,9 @@ var HOST_LABEL = {
   abyss: "Abyss",
   byse: "Byse",
   doodstream: "Doodstream",
-  vidara: "Vidara",
-  lulustream: "LuluStream",
   earnvids: "EarnVids"
 };
-var HIDDEN_HOSTS = /* @__PURE__ */ new Set(["abyss"]);
+var HIDDEN_HOSTS = /* @__PURE__ */ new Set(["abyss", "byse"]);
 var DDL_MAIN = `
   CREATE TABLE IF NOT EXISTS media_items (
     id TEXT PRIMARY KEY,
@@ -2088,8 +2080,6 @@ var DDL_MAIN = `
     byse_url TEXT NOT NULL DEFAULT '',
     earnvids_url TEXT NOT NULL DEFAULT '',
     doodstream_url TEXT NOT NULL DEFAULT '',
-    vidara_url TEXT NOT NULL DEFAULT '',
-    lulustream_url TEXT NOT NULL DEFAULT '',
     is_title_only INTEGER NOT NULL DEFAULT 0,
     is_active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -2130,8 +2120,6 @@ var ALTER_COLUMNS = [
   ["media_items", "earnvids_url TEXT NOT NULL DEFAULT ''"],
   ["media_items", "is_title_only INTEGER NOT NULL DEFAULT 0"],
   ["media_items", "doodstream_url TEXT NOT NULL DEFAULT ''"],
-  ["media_items", "vidara_url TEXT NOT NULL DEFAULT ''"],
-  ["media_items", "lulustream_url TEXT NOT NULL DEFAULT ''"],
   ["media_items", "category TEXT NOT NULL DEFAULT ''"],
   ["watchlist", "media_type TEXT NOT NULL DEFAULT ''"],
   ["watchlist", "tmdb_id INTEGER NOT NULL DEFAULT 0"]
@@ -2229,107 +2217,7 @@ async function extractPageTitle(url) {
   }
 }
 __name(extractPageTitle, "extractPageTitle");
-var KITSU_BASE = "https://kitsu.io/api/edge";
-var kitsuCache = /* @__PURE__ */ new Map();
-async function kitsuGet(path) {
-  const hit = kitsuCache.get(path);
-  if (hit && Date.now() - hit.at < 30 * 60 * 1e3)
-    return hit.body;
-  try {
-    const r = await fetch(KITSU_BASE + path, { headers: { Accept: "application/vnd.api+json" } });
-    if (!r.ok) {
-      console.error("kitsu http", r.status);
-      return null;
-    }
-    const j = await r.json();
-    if (!j?.data)
-      return null;
-    kitsuCache.set(path, { body: j, at: Date.now() });
-    return j;
-  } catch (e) {
-    console.error("kitsu fetch", String(e).slice(0, 120));
-    return null;
-  }
-}
-__name(kitsuGet, "kitsuGet");
-var tmdbSearchCache = /* @__PURE__ */ new Map();
-async function tmdbSearchTvId(env, name) {
-  const key2 = name.toLowerCase().trim();
-  if (tmdbSearchCache.has(key2))
-    return tmdbSearchCache.get(key2) ?? null;
-  const apiKey = env.TMDB_API_KEY;
-  if (!apiKey || !key2)
-    return null;
-  try {
-    const r = await fetchJson(`https://api.themoviedb.org/3/search/tv?api_key=${apiKey}&query=${encodeURIComponent(name)}&page=1`);
-    const res = r.json?.results ?? [];
-    const id = res.length ? Number(res[0].id) : null;
-    tmdbSearchCache.set(key2, id);
-    try {
-      await env.DB.prepare("INSERT INTO sync_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind("tvsrch:" + key2, JSON.stringify({ id, at: Date.now() })).run();
-    } catch {
-    }
-    return id;
-  } catch {
-    return null;
-  }
-}
-__name(tmdbSearchTvId, "tmdbSearchTvId");
-function kitsuMeta(a) {
-  const at = a.attributes || {};
-  return {
-    id: `kitsu:${a.id}`,
-    type: "series",
-    name: at.canonicalTitle || at.titles?.en || at.titles?.en_jp || `Anime ${a.id}`,
-    poster: at.posterImage?.large || at.posterImage?.original || at.posterImage?.tiny || null,
-    background: at.coverImage?.original || at.posterImage?.original || null,
-    description: String(at.synopsis || "").slice(0, 600),
-    releaseInfo: String(at.startDate || "").slice(0, 4) || void 0
-  };
-}
-__name(kitsuMeta, "kitsuMeta");
-var SCHEMA_V = "5";
-var schemaReady = false;
-var staleCheckAt = 0;
-var staleCached = true;
-var linkMemCache = /* @__PURE__ */ new Map();
-var catalogMemCache = /* @__PURE__ */ new Map();
-async function cachedLink(env, key2, ttlMs, fn) {
-  const now = Date.now();
-  const mem = linkMemCache.get(key2);
-  if (mem && now - mem.at < ttlMs)
-    return mem.u;
-  try {
-    const row = await env.DB.prepare("SELECT value FROM sync_state WHERE key=?").bind("lnk:" + key2).first();
-    if (row?.value) {
-      const j = JSON.parse(String(row.value));
-      if (j && typeof j.at === "number" && now - j.at < ttlMs) {
-        linkMemCache.set(key2, { u: j.u ?? null, at: j.at });
-        return j.u ?? null;
-      }
-    }
-  } catch {
-  }
-  const u = await fn().catch(() => null);
-  linkMemCache.set(key2, { u, at: now });
-  try {
-    await env.DB.prepare("INSERT INTO sync_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind("lnk:" + key2, JSON.stringify({ u, at: now })).run();
-  } catch {
-  }
-  return u;
-}
-__name(cachedLink, "cachedLink");
 async function ensureSchema(db) {
-  if (schemaReady)
-    return [];
-  try {
-    const flag = await db.prepare("SELECT value FROM sync_state WHERE key='schema_v'").first();
-    if (String(flag?.value || "") === SCHEMA_V) {
-      schemaReady = true;
-      return [];
-    }
-  } catch {
-  }
   const errors = [];
   const single = /* @__PURE__ */ __name(async (label, sql) => {
     try {
@@ -2342,17 +2230,8 @@ async function ensureSchema(db) {
   await single("create host_uploads", DDL_UPLOADS);
   await single("create sync_state", DDL_SYNC);
   await single("create watchlist", DDL_WATCHLIST);
-  await single("index media tmdb", "CREATE INDEX IF NOT EXISTS idx_media_tmdb ON media_items (tmdb_id, type)");
-  await single("index media catalog", "CREATE INDEX IF NOT EXISTS idx_media_catalog ON media_items (type, is_active, updated_at)");
   for (const [table, column] of ALTER_COLUMNS) {
     await single(`alter ${table} + ${column.split(" ")[0]}`, `ALTER TABLE ${table} ADD COLUMN ${column}`);
-  }
-  if (errors.every((e) => /already exists|duplicate/i.test(e))) {
-    schemaReady = true;
-    try {
-      await db.prepare("INSERT INTO sync_state (key,value) VALUES ('schema_v',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(SCHEMA_V).run();
-    } catch {
-    }
   }
   return errors;
 }
@@ -2363,13 +2242,12 @@ function parseFilename(fileName) {
   const ym = clean.match(/\((19\d{2}|20\d{2})\)|(?:\s|^)(19\d{2}|20\d{2})(?:\s|$)/);
   if (ym)
     out.year = parseInt(ym[1] || ym[2], 10);
-  const tmdbMatch2 = clean.match(/tmdb[_\s]?(\d+)/);
+  const tmdbMatch2 = clean.match(/tmdb[_\s]?(\d+)(?:[_\s\-]?[Ss](\d+)[_\s\-]?[Ee](\d+))?/);
   if (tmdbMatch2) {
     out.tmdbId = parseInt(tmdbMatch2[1], 10);
-    const se = clean.match(/[Ss](\d{1,2})[_\s\-]?[Ee](\d{1,3})/);
-    if (se) {
-      out.season = parseInt(se[1], 10);
-      out.episode = parseInt(se[2], 10);
+    if (tmdbMatch2[2] != null && tmdbMatch2[3] != null) {
+      out.season = parseInt(tmdbMatch2[2], 10);
+      out.episode = parseInt(tmdbMatch2[3], 10);
     }
     return out;
   }
@@ -2976,7 +2854,7 @@ async function updateHostUrl(env, rowId, host, url) {
     return;
   try {
     await env.DB.prepare(
-      `UPDATE media_items SET ${field}=?, is_active=1, updated_at=datetime('now') WHERE id=? AND ${field}<>?`
+      `UPDATE media_items SET ${field}=?, updated_at=datetime('now') WHERE id=? AND ${field}<>?`
     ).bind(url, rowId, url).run();
   } catch (e) {
     console.log("url update failed", host, String(e).slice(0, 100));
@@ -3069,99 +2947,6 @@ async function extractDoodstreamEmbed(env, code, originHint) {
   return null;
 }
 __name(extractDoodstreamEmbed, "extractDoodstreamEmbed");
-async function extractVixeo(inputUrl) {
-  const m = String(inputUrl).match(/https?:\/\/(?:www\.)?(vixeo\.io|vidsonic\.net)\/(?:e|d|v|p)\/([A-Za-z0-9]+)/i);
-  if (!m)
-    return null;
-  const host = m[1].toLowerCase();
-  const id = m[2];
-  const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
-  for (const page of [`https://${host}/e/${id}`, `https://${host}/embed/${id}`]) {
-    try {
-      const r = await fetchText(page, { Referer: `https://${host}/`, "User-Agent": ua }, 2e4);
-      if (!r.ok || !r.text)
-        continue;
-      const b64 = r.text.match(/data-config="([A-Za-z0-9+/=]+)"/)?.[1];
-      if (!b64)
-        continue;
-      let cfg = null;
-      try {
-        const bin = atob(b64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++)
-          bytes[i] = bin.charCodeAt(i);
-        cfg = JSON.parse(new TextDecoder().decode(bytes));
-      } catch {
-        continue;
-      }
-      const src = String(cfg?.source || "");
-      if (!src)
-        continue;
-      let joined = "";
-      let ok = true;
-      for (const part of src.split("|")) {
-        for (let i = 0; i + 1 < part.length; i += 2) {
-          const code = parseInt(part.slice(i, i + 2), 16);
-          if (!Number.isFinite(code)) {
-            ok = false;
-            break;
-          }
-          joined += String.fromCharCode(code);
-        }
-        if (!ok)
-          break;
-      }
-      if (!ok || !joined)
-        continue;
-      const direct = joined.split("").reverse().join("");
-      if (/^https?:\/\//i.test(direct))
-        return direct;
-    } catch {
-    }
-  }
-  return null;
-}
-__name(extractVixeo, "extractVixeo");
-async function extractVidara(inputUrl) {
-  const m = String(inputUrl).match(/\/(?:e|v)\/([A-Za-z0-9]+)|\/([A-Za-z0-9]{8,20})\/?(?:[?#]|$)/);
-  if (!m)
-    return null;
-  const id = String(m[1] || m[2] || "");
-  if (!id)
-    return null;
-  const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
-  const body = JSON.stringify({ filecode: id, device: "desktop", codecs: ["h264", "h265", "av1"] });
-  const bases = ["https://vidara.to"];
-  try {
-    const page = await fetchText(`https://vidara.to/e/${id}`, { Referer: "https://vidara.to/", "User-Agent": ua }, 15e3);
-    const mirror = page.ok ? page.text.match(/MIRROR\s*=\s*['"](https?:\/\/[^'"]+)['"]/)?.[1] : "";
-    if (mirror) {
-      try {
-        bases.push(new URL(mirror).origin);
-      } catch {
-      }
-    }
-  } catch {
-  }
-  for (const base of Array.from(new Set(bases))) {
-    try {
-      const res = await fetch(`${base}/api/stream`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Referer: `${base}/e/${id}`, "User-Agent": ua, Accept: "application/json" },
-        body
-      });
-      if (!res.ok)
-        continue;
-      const j = await res.json().catch(() => null);
-      const direct = String(j?.streaming_url || "");
-      if (/^https?:\/\//i.test(direct))
-        return direct;
-    } catch {
-    }
-  }
-  return null;
-}
-__name(extractVidara, "extractVidara");
 async function extractUfoload(inputUrl, pageUrl) {
   const embedId = (inputUrl.match(/(?:ufoload\.io)\/(?:v|e|embed)\/([A-Za-z0-9]+)/i) || [])[1] || (pageUrl ? (pageUrl.match(/(?:ufoload\.io)\/(?:v|e|embed)\/([A-Za-z0-9]+)/i) || [])[1] : null);
   const resolvedPage = embedId ? `https://ufoload.io/v/${embedId}` : pageUrl || inputUrl;
@@ -3209,155 +2994,22 @@ async function listStreamtape(env) {
   if (!root)
     return [];
   collect(root);
-  let queue = [];
-  let cursor = 0;
-  try {
-    const rows = await env.DB.prepare(
-      "SELECT key, value FROM sync_state WHERE key IN ('st_folder_queue','st_folder_cursor')"
-    ).all();
-    const m = /* @__PURE__ */ new Map();
-    for (const r of rows.results || [])
-      m.set(String(r.key), String(r.value));
-    try {
-      const q = JSON.parse(m.get("st_folder_queue") || "[]");
-      if (Array.isArray(q))
-        queue = q.map(String).filter(Boolean);
-    } catch {
+  const folders = root?.result?.folders || [];
+  if (folders.length) {
+    const start = (/* @__PURE__ */ new Date()).getUTCMinutes() % folders.length;
+    for (let i = 0; i < Math.min(2, folders.length); i++) {
+      const folder = folders[(start + i) % folders.length];
+      const fid = folder?.id;
+      if (!fid)
+        continue;
+      const j = await call(String(fid));
+      if (j)
+        collect(j);
     }
-    cursor = parseInt(m.get("st_folder_cursor") || "0", 10) || 0;
-  } catch {
-  }
-  const known = new Set(queue);
-  for (const fo of root?.result?.folders || []) {
-    const id = String(fo?.id || "");
-    if (id && !known.has(id)) {
-      queue.push(id);
-      known.add(id);
-    }
-  }
-  const SCAN = Math.min(3, queue.length);
-  for (let i = 0; i < SCAN; i++) {
-    const idx = (cursor + i) % queue.length;
-    const j = await call(queue[idx]);
-    if (!j)
-      continue;
-    collect(j);
-    for (const sf of j?.result?.folders || []) {
-      const sid = String(sf?.id || "");
-      if (sid && !known.has(sid)) {
-        queue.push(sid);
-        known.add(sid);
-      }
-    }
-  }
-  cursor = queue.length ? (cursor + SCAN) % queue.length : 0;
-  if (queue.length > 400)
-    queue = queue.slice(0, 400);
-  try {
-    await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO sync_state (key,value) VALUES ('st_folder_queue',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"
-      ).bind(JSON.stringify(queue).slice(0, 12e3)),
-      env.DB.prepare(
-        "INSERT INTO sync_state (key,value) VALUES ('st_folder_cursor',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"
-      ).bind(String(cursor))
-    ]);
-  } catch {
   }
   return out;
 }
 __name(listStreamtape, "listStreamtape");
-async function luluKey(env) {
-  if (env.LULUSTREAM_API_KEY)
-    return String(env.LULUSTREAM_API_KEY);
-  try {
-    const r = await env.DB.prepare("SELECT value FROM sync_state WHERE key='cfg:lulu_key'").first();
-    return String(r?.value || "");
-  } catch {
-    return "";
-  }
-}
-__name(luluKey, "luluKey");
-async function byseKey(env) {
-  try {
-    const r = await env.DB.prepare("SELECT value FROM sync_state WHERE key='cfg:byse_key'").first();
-    const v = String(r?.value || "");
-    if (v)
-      return v;
-  } catch {
-  }
-  return String(env.BYSE_API_KEY || "");
-}
-__name(byseKey, "byseKey");
-async function listLulustreamUploads(env) {
-  const key2 = await luluKey(env);
-  if (!key2)
-    return [];
-  const out = [];
-  for (let page = 1; page <= 5; page++) {
-    const r = await fetchJson(`https://api.lulustream.com/api/file/list?key=${encodeURIComponent(key2)}&per_page=100&page=${page}`);
-    const files = r.json?.result?.files;
-    if (!Array.isArray(files) || files.length === 0)
-      break;
-    for (const f of files) {
-      const code = String(f.file_code || f.filecode || "");
-      if (!code)
-        continue;
-      out.push({
-        id: code,
-        host: "lulustream",
-        fileName: String(f.title || f.name || ""),
-        size: Number(f.size) || 0,
-        status: 200,
-        pageUrl: `https://lplaygo.com/e/${code}`
-      });
-    }
-    if (files.length < 100)
-      break;
-  }
-  return out;
-}
-__name(listLulustreamUploads, "listLulustreamUploads");
-async function vidaraKey(env) {
-  if (env.VIDARA_API_KEY)
-    return String(env.VIDARA_API_KEY);
-  try {
-    const r = await env.DB.prepare("SELECT value FROM sync_state WHERE key='cfg:vidara_key'").first();
-    return String(r?.value || "");
-  } catch {
-    return "";
-  }
-}
-__name(vidaraKey, "vidaraKey");
-async function listVidaraUploads(env) {
-  const key2 = await vidaraKey(env);
-  if (!key2)
-    return [];
-  const out = [];
-  for (let page = 1; page <= 5; page++) {
-    const r = await fetchJson(`https://api.vidara.so/v1/video/list?api_key=${encodeURIComponent(key2)}&per_page=100&page=${page}`);
-    const vids = r.json?.result?.videos;
-    if (!Array.isArray(vids) || vids.length === 0)
-      break;
-    for (const v of vids) {
-      const code = String(v.filecode || "");
-      if (!code)
-        continue;
-      out.push({
-        id: code,
-        host: "vidara",
-        fileName: String(v.title || ""),
-        size: Number(v.size) || 0,
-        status: 200,
-        pageUrl: `https://vidara.to/${code}`
-      });
-    }
-    if (vids.length < 100)
-      break;
-  }
-  return out;
-}
-__name(listVidaraUploads, "listVidaraUploads");
 function parseUploadsJson(env) {
   if (!env.UPLOADS_JSON || !env.UPLOADS_JSON.trim())
     return [];
@@ -3403,10 +3055,6 @@ function detectHost(url) {
     return "earnvids";
   if (/doodstream|dood\.to|doodcdn|doodreels/.test(u))
     return "doodstream";
-  if (/vidara\.to|vidara\.so/.test(u))
-    return "vidara";
-  if (/lulustream|lplaygo/.test(u))
-    return "lulustream";
   return null;
 }
 __name(detectHost, "detectHost");
@@ -3472,10 +3120,9 @@ async function listAbyssUploads(env) {
 }
 __name(listAbyssUploads, "listAbyssUploads");
 async function listByseUploads(env) {
-  const bkeyRaw = await byseKey(env);
-  if (!bkeyRaw)
+  if (!env.BYSE_API_KEY)
     return [];
-  const key2 = encodeURIComponent(bkeyRaw);
+  const key2 = encodeURIComponent(env.BYSE_API_KEY);
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   const pushFile = /* @__PURE__ */ __name((f) => {
@@ -3602,18 +3249,14 @@ async function listMixdropUploads(env, db, cache) {
     const fid = String(folder.id);
     const ftitle = String(folder.title || "").trim();
     const generic = /movie|remote|subtitle/i.test(ftitle);
-    let tmdbId = cache.get("mdfolder2:" + fid) ?? null;
+    let tmdbId = cache.get("mdfolder:" + fid) ?? null;
     if (tmdbId == null && !generic) {
       const parsedF = parseFilename(ftitle);
       if (parsedF.title) {
-        const meta = await tmdbMatch(env, {
-          ...parsedF,
-          season: parsedF.season ?? 1,
-          episode: parsedF.episode ?? 1
-        }).catch(() => null);
+        const meta = await tmdbMatch(env, parsedF).catch(() => null);
         if (meta) {
           tmdbId = meta.tmdbId;
-          cache.set("mdfolder2:" + fid, tmdbId);
+          cache.set("mdfolder:" + fid, tmdbId);
         }
       }
     }
@@ -3635,14 +3278,9 @@ async function listMixdropUploads(env, db, cache) {
       const title = String(f.title || "");
       let fileName;
       if (tmdbId != null) {
-        const ep = title.match(/[Ss](\d{1,2})[._\- ]?[Ee](\d{1,3})/);
-        const epAlt = ep ? null : title.match(/\b(?:Ep?|Episode)\s*[.#_-]?\s*(\d{1,3})\b/i);
+        const ep = title.match(/[Ss](\d{1,2})[._\- ]?[Ee](\d{1,3})/) ?? title.match(/\b(?:Ep?|Episode)\s*[.#_-]?\s*(\d{1,3})\b/i);
         if (ep) {
-          const seNum = parseInt(ep[1], 10) || 1;
-          const epNum = parseInt(ep[2], 10) || 1;
-          fileName = "tmdb_" + tmdbId + "_S" + String(seNum).padStart(2, "0") + "E" + String(epNum).padStart(2, "0") + ".mp4";
-        } else if (epAlt) {
-          const epNum = parseInt(epAlt[1], 10) || 1;
+          const epNum = parseInt(ep[1], 10);
           fileName = "tmdb_" + tmdbId + "_S01E" + String(epNum).padStart(2, "0") + ".mp4";
         } else {
           fileName = "tmdb_" + tmdbId + ".mp4";
@@ -3671,6 +3309,16 @@ async function listMixdropUploads(env, db, cache) {
 }
 __name(listMixdropUploads, "listMixdropUploads");
 var lastSyncErrors = [];
+function cleanReleaseTags(name) {
+  let s = String(name || "").replace(/^thumb[_\-\s.]+/i, "").replace(/\.(mp4|mkv|avi|webm|ts|m4v|jpe?g|png|webp)$/i, "");
+  s = s.replace(/^[\s._-]*[\(\[\{][^\)\]\}]{1,40}[\)\]\}][\s._-]*-?[\s._-]*/g, " ");
+  s = s.replace(/[\(\[\{][^\)\]\}]{1,40}[\)\]\}]/g, (m) => /(19|20)\d{2}/.test(m) ? m : " ");
+  s = s.replace(/\b(mkvcine[a-z.]*|cinevood|bollyflix|hdhub4u|vegamovies|filmyzilla|katmoviehd|9xmovies|mkvcinemas|filmyfly|moviesflix|skymovieshd|tamilblasters|1tamilmv|movierulz|hdmoviehub)\b/gi, " ");
+  s = s.replace(/\b(full movie|dubbed movie|south hindi|hindi dubbed|full|hqcam|hdcam|camrip|predvd|pre-dvd)\b/gi, " ");
+  s = s.replace(/\s+/g, " ").trim();
+  return s || String(name || "");
+}
+
 async function runSync(env) {
   const db = env.DB;
   lastSyncErrors = [];
@@ -3685,7 +3333,7 @@ async function runSync(env) {
   let budget = 20;
   const mdCache = /* @__PURE__ */ new Map();
   try {
-    const cacheRows = await db.prepare("SELECT key, value FROM sync_state WHERE key LIKE 'mdfolder%'").all();
+    const cacheRows = await db.prepare("SELECT key, value FROM sync_state WHERE key LIKE 'mdfolder:%'").all();
     for (const r of cacheRows.results || [])
       mdCache.set(r.key, parseInt(r.value, 10) || 0);
   } catch {
@@ -3726,7 +3374,7 @@ async function runSync(env) {
   const GROUPS = [
     ["streamtape"],
     ["mixdrop"],
-    ["ufoload", "abyss", "byse", "earnvids", "doodstream", "vidara", "lulustream"]
+    ["ufoload", "abyss", "byse", "earnvids", "doodstream"]
   ];
   const groupNames = ["streamtape", "mixdrop", "rest"];
   let groupIdx = listingFromCache ? listCursor % GROUPS.length : -1;
@@ -3761,10 +3409,6 @@ async function runSync(env) {
           fresh.push(...await listEarnvidsUploads(env));
         else if (host === "doodstream")
           fresh.push(...await listDoodstreamUploads(env));
-        else if (host === "vidara")
-          fresh.push(...await listVidaraUploads(env));
-        else if (host === "lulustream")
-          fresh.push(...await listLulustreamUploads(env));
       } catch (e) {
         lastSyncErrors.push("group-list " + host + ": " + String(e).slice(0, 80));
       }
@@ -3782,7 +3426,7 @@ async function runSync(env) {
         mxAllowed = false;
     } catch {
     }
-    const allUploads = [...await listDoodstreamUploads(env), ...parseUploadsJson(env), ...await listStreamtape(env), ...mxAllowed ? await listMixdropUploads(env, db, mdCache) : [], ...await listAbyssUploads(env), ...await listByseUploads(env), ...await listUfoloadUploads(env), ...await listEarnvidsUploads(env), ...await listVidaraUploads(env), ...await listLulustreamUploads(env)];
+    const allUploads = [...await listDoodstreamUploads(env), ...parseUploadsJson(env), ...await listStreamtape(env), ...mxAllowed ? await listMixdropUploads(env, db, mdCache) : [], ...await listAbyssUploads(env), ...await listByseUploads(env), ...await listUfoloadUploads(env), ...await listEarnvidsUploads(env)];
     const seenUp = /* @__PURE__ */ new Set();
     for (const u of allUploads) {
       if (!u.pageUrl || seenUp.has(u.pageUrl))
@@ -3794,7 +3438,7 @@ async function runSync(env) {
   try {
     const stmts0 = db.prepare("INSERT INTO sync_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
     await db.batch([
-      stmts0.bind("uploads_cache", JSON.stringify(uploads).slice(0, 6e4)),
+      stmts0.bind("uploads_cache", JSON.stringify(uploads).slice(0, 9e5)),
       stmts0.bind("uploads_cache_at", (/* @__PURE__ */ new Date()).toISOString()),
       stmts0.bind("list_cursor", String(listingFromCache ? listCursor + 1 : 0))
     ]);
@@ -3830,11 +3474,11 @@ async function runSync(env) {
   }
   const DIRECT_URL_HOSTS = /* @__PURE__ */ new Set(["vidmoly", "ufoload"]);
   const REFRESH_AFTER_MS = 6 * 60 * 60 * 1e3;
-  const STABLE_URL_HOSTS = /* @__PURE__ */ new Set(["streamtape", "mixdrop", "abyss", "byse", "earnvids", "vidara", "lulustream"]);
-  const PAGE_URL_HOSTS = /* @__PURE__ */ new Set(["streamtape", "mixdrop", "ufoload", "abyss", "byse", "earnvids", "vidara", "lulustream"]);
+  const STABLE_URL_HOSTS = /* @__PURE__ */ new Set(["streamtape", "mixdrop", "abyss", "byse", "earnvids"]);
+  const PAGE_URL_HOSTS = /* @__PURE__ */ new Set(["streamtape", "mixdrop", "ufoload", "abyss", "byse", "earnvids"]);
   let ingested = 0;
   let processedThisRun = 0;
-  const MAX_PROCESSED_PER_RUN = 5;
+  const MAX_PROCESSED_PER_RUN = 30;
   const stmts = [];
   const markIngested = /* @__PURE__ */ __name((pageUrl, id, ref) => {
     if (!pageUrl)
@@ -3848,27 +3492,17 @@ async function runSync(env) {
   if (uploads.length)
     syncCursor = syncCursor % uploads.length;
   const rotatedUploads = uploads.length ? [...uploads.slice(syncCursor), ...uploads.slice(0, syncCursor)] : uploads;
-  const deadRefs = /* @__PURE__ */ new Set();
-  try {
-    const drRows = await db.prepare("SELECT key FROM sync_state WHERE key LIKE 'deadref:%'").all();
-    for (const r of drRows.results || [])
-      deadRefs.add(String(r.key));
-  } catch {
-  }
-  const deadKeyOf = /* @__PURE__ */ __name((host, url) => {
-    const m = host === "streamtape" ? url.match(/\/(?:e|v|f|file)\/([A-Za-z0-9]+)/)?.[1] || "" : host === "mixdrop" ? url.match(/\/(?:e|f|v)\/([A-Za-z0-9]+)/)?.[1] || url.match(/\/v2\/([A-Za-z0-9]+)\.mp4/)?.[1] || "" : host === "ufoload" ? url.match(/\/files\/([A-Za-z0-9]+)/)?.[1] || "" : host === "vidara" ? url.match(/vidara\.to\/([A-Za-z0-9]+)/)?.[1] || "" : "";
-    return m ? `deadref:${host}:${m}` : "";
-  }, "deadKeyOf");
   let examined = 0;
   for (const upload of rotatedUploads) {
+    const fnameRaw = String(upload.fileName || "");
+    if (/\.(jpe?g|png|webp|gif|bmp|srt|vtt|ass|nfo|txt)$/i.test(fnameRaw) || /^thumb[_\-\s.]/i.test(fnameRaw)) {
+      continue;
+    }
     if (examined >= 120) {
       lastSyncErrors.push("scan-cap: 120 \u2014 next run continue karega");
       break;
     }
     examined++;
-    const deadKey = deadKeyOf(String(upload.host || ""), String(upload.pageUrl || ""));
-    if (deadKey && deadRefs.has(deadKey))
-      continue;
     if (budget < 3) {
       lastSyncErrors.push("budget: pausing \u2014 next run continue karega");
       break;
@@ -3890,7 +3524,7 @@ async function runSync(env) {
       }
       console.log("re-ingest upload", upload.pageUrl, "marker:", marker, "newRef:", uploadRef);
     }
-    let effectiveName = String(upload.fileName || "");
+    let effectiveName = cleanReleaseTags(String(upload.fileName || ""));
     const directUrlFresh = DIRECT_URL_HOSTS.has(upload.host) && (hostCheckedAt.get(upload.pageUrl) ?? 0) > Date.now() - REFRESH_AFTER_MS;
     if ((upload.host === "vidmoly" || upload.host === "ufoload") && budget > 8 && !directUrlFresh) {
       budget--;
@@ -3935,15 +3569,7 @@ async function runSync(env) {
             lastSyncErrors.push("streamtape: " + es.slice(0, 120));
         }
       }
-    } else if (upload.host === "abyss" || upload.host === "byse" || upload.host === "ufoload" || upload.host === "earnvids" || upload.host === "mixdrop") {
-      valid = Boolean(upload.pageUrl);
-      ready = valid;
-      directUrl = upload.pageUrl;
-    } else if (upload.host === "vidara") {
-      valid = Boolean(upload.pageUrl);
-      ready = valid;
-      directUrl = upload.pageUrl;
-    } else if (upload.host === "lulustream") {
+    } else if (upload.host === "abyss" || upload.host === "byse" || upload.host === "ufoload" || upload.host === "earnvids") {
       valid = Boolean(upload.pageUrl);
       ready = valid;
       directUrl = upload.pageUrl;
@@ -3977,48 +3603,40 @@ async function runSync(env) {
       lastSyncErrors.push("skip-not-ready: " + upload.host + ":" + upload.fileName.slice(0, 40));
       continue;
     }
-    const meta = await tmdbMatch(env, parsed);
+    let meta = null;
+    try {
+      meta = await tmdbMatch(env, parsed);
+    } catch (e) {
+      lastSyncErrors.push("tmdb-err: " + String(e).slice(0, 80));
+      break;
+    }
     if (!meta) {
       lastSyncErrors.push("tmdb-miss: " + upload.fileName.slice(0, 60));
+      try {
+        const hostField = HOST_FIELD[upload.host];
+        const cleanTitle = String(parsed.title || "").replace(/[._]+/g, " ").replace(/\s+/g, " ").trim();
+        const ref = fileRefOf(upload.pageUrl) || String(upload.id || "");
+        const isSeries = parsed.season != null;
+        const seed = isSeries ? cleanTitle.toLowerCase() : String(ref);
+        if (hostField && cleanTitle && seed) {
+          let h = 0;
+          for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 900000000;
+          const synthId = 900000000 + h;
+          const rowType = isSeries ? "series" : "movie";
+          const rowId = synthId + ":" + rowType + ":" + (parsed.season ?? 0) + ":" + (parsed.episode ?? 0);
+          const hostUrl = upload.host === "streamtape" || upload.host === "mixdrop" ? upload.pageUrl : (directUrl ?? upload.pageUrl);
+          const sqlIns = "INSERT INTO media_items (id, tmdb_id, type, title, poster, backdrop, overview, rating, season, episode, " + hostField + ", is_title_only, is_active, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,1,datetime('now')) ON CONFLICT(id) DO UPDATE SET title=excluded.title, " + hostField + "=excluded." + hostField + ", is_active=1, is_title_only=1, updated_at=datetime('now')";
+          stmts.push(db.prepare(sqlIns).bind(rowId, synthId, rowType, cleanTitle, "", "", "", 0, parsed.season ?? 0, parsed.episode ?? 0, hostUrl));
+          markIngested(upload.pageUrl, "", ref);
+          ingested++;
+          lastSyncErrors.push("title-only: " + cleanTitle.slice(0, 40));
+        }
+      } catch (e) {
+        lastSyncErrors.push("title-only-err: " + String(e).slice(0, 60));
+      }
       continue;
     }
     budget--;
-    if ((upload.host === "vidara" || upload.host === "lulustream" || !/^tmdb_\d+/i.test(String(upload.fileName || ""))) && upload.id) {
-      try {
-        const cleanTitle = String(meta.title || "").replace(/[\\/:*?"<>|\r\n\t]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 70);
-        const se = meta.type === "series" ? `_S${String(meta.season ?? 1).padStart(2, "0")}E${String(meta.episode ?? 1).padStart(2, "0")}` : "";
-        const newName = `tmdb_${meta.tmdbId}_${cleanTitle || "Video"}${se}.mp4`;
-        if (upload.host === "streamtape") {
-          const login = String(env.STREAMTAPE_USER || env.STREAMTAPE_LOGIN || "");
-          if (login && env.STREAMTAPE_KEY) {
-            budget--;
-            await fetchJson(`https://api.streamtape.com/file/rename?file=${encodeURIComponent(String(upload.id))}&login=${encodeURIComponent(login)}&key=${encodeURIComponent(String(env.STREAMTAPE_KEY))}&name=${encodeURIComponent(newName)}`);
-          }
-        } else if (upload.host === "mixdrop") {
-          const ref = fileRefOf(upload.pageUrl);
-          if (ref && env.MIXDROP_EMAIL && env.MIXDROP_KEY) {
-            budget--;
-            await fetchJson(`https://api.mixdrop.ag/filerename?email=${encodeURIComponent(String(env.MIXDROP_EMAIL))}&key=${encodeURIComponent(String(env.MIXDROP_KEY))}&ref=${encodeURIComponent(ref)}&title=${encodeURIComponent(newName.replace(/\.mp4$/i, ""))}`);
-          }
-        } else if (upload.host === "lulustream") {
-          const lk = await luluKey(env);
-          const code = String(upload.id || "");
-          if (lk && code) {
-            budget--;
-            await fetchJson(`https://api.lulustream.com/api/file/edit?key=${encodeURIComponent(lk)}&file_code=${encodeURIComponent(code)}&file_title=${encodeURIComponent(newName)}`);
-          }
-        } else if (upload.host === "vidara") {
-          const vk = await vidaraKey(env);
-          const code = String(upload.id || "");
-          if (vk && code) {
-            budget--;
-            await fetchJson(`https://api.vidara.so/v1/video/rename?api_key=${encodeURIComponent(vk)}&filecode=${encodeURIComponent(code)}&title=${encodeURIComponent(newName.replace(/\.mp4$/i, ""))}`);
-          }
-        }
-        upload.fileName = newName;
-      } catch {
-      }
-    }
     if ((!Array.isArray(meta.genres) || meta.genres.length === 0) && budget > 8) {
       budget--;
       await enrichGenres(env, meta);
@@ -4045,10 +3663,10 @@ async function runSync(env) {
       meta.type === "series" ? meta.episode : null,
       rowCategory
     ];
-    const allUrls = ["streamtape", "vidmoly", "mixdrop", "ufoload", "abyss", "byse", "earnvids", "doodstream", "vidara", "lulustream"].map((h) => h === upload.host ? hostUrl : "");
+    const allUrls = ["streamtape", "vidmoly", "mixdrop", "ufoload", "abyss", "byse", "earnvids", "doodstream"].map((h) => h === upload.host ? hostUrl : "");
     stmts.push(db.prepare(
-      `INSERT INTO media_items (id, tmdb_id, type, title, poster, backdrop, overview, rating, season, episode, category, streamtape_url, vidmoly_url, mixdrop_url, ufoload_url, abyss_url, byse_url, earnvids_url, doodstream_url, vidara_url, lulustream_url, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+      `INSERT INTO media_items (id, tmdb_id, type, title, poster, backdrop, overview, rating, season, episode, category, streamtape_url, vidmoly_url, mixdrop_url, ufoload_url, abyss_url, byse_url, earnvids_url, doodstream_url, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
        ON CONFLICT(id) DO UPDATE SET
          title=excluded.title, poster=excluded.poster, backdrop=excluded.backdrop, overview=excluded.overview, rating=excluded.rating,
          season=COALESCE(excluded.season, media_items.season), episode=COALESCE(excluded.episode, media_items.episode),
@@ -4061,10 +3679,8 @@ async function runSync(env) {
          byse_url=COALESCE(nullif(excluded.byse_url,''), media_items.byse_url),
          earnvids_url=COALESCE(nullif(excluded.earnvids_url,''), media_items.earnvids_url),
          doodstream_url=COALESCE(nullif(excluded.doodstream_url,''), media_items.doodstream_url),
-         vidara_url=COALESCE(nullif(excluded.vidara_url,''), media_items.vidara_url),
-         lulustream_url=COALESCE(nullif(excluded.lulustream_url,''), media_items.lulustream_url),
          is_active=1, updated_at=datetime('now')`
-    ).bind(...baseVals, allUrls[0], allUrls[1], allUrls[2], allUrls[3], allUrls[4], allUrls[5], allUrls[6], allUrls[7], allUrls[8], allUrls[9]));
+    ).bind(...baseVals, allUrls[0], allUrls[1], allUrls[2], allUrls[3], allUrls[4], allUrls[5], allUrls[6], allUrls[7]));
     ingested++;
     processedThisRun++;
     markIngested(upload.pageUrl, id, uploadRef);
@@ -4090,8 +3706,7 @@ async function runSync(env) {
     }
   }
   const cleanup = [];
-  cleanup.push(db.prepare("UPDATE media_items SET is_active=0, updated_at=datetime('now') WHERE streamtape_url='' AND vidmoly_url='' AND mixdrop_url='' AND ufoload_url='' AND abyss_url='' AND byse_url='' AND earnvids_url='' AND doodstream_url='' AND vidara_url='' AND lulustream_url='' AND is_title_only=0"));
-  cleanup.push(db.prepare("UPDATE media_items SET is_active=1, updated_at=datetime('now') WHERE is_active=0 AND is_title_only=0 AND (streamtape_url<>'' OR vidmoly_url<>'' OR mixdrop_url<>'' OR ufoload_url<>'' OR abyss_url<>'' OR byse_url<>'' OR earnvids_url<>'' OR doodstream_url<>'' OR vidara_url<>'')"));
+  cleanup.push(db.prepare("UPDATE media_items SET is_active=0, updated_at=datetime('now') WHERE streamtape_url='' AND vidmoly_url='' AND mixdrop_url='' AND ufoload_url='' AND abyss_url='' AND byse_url='' AND earnvids_url='' AND doodstream_url='' AND is_title_only=0"));
   cleanup.push(db.prepare("INSERT INTO sync_state (key,value) VALUES ('lastSyncAt',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind((/* @__PURE__ */ new Date()).toISOString()));
   cleanup.push(db.prepare("INSERT INTO sync_state (key,value) VALUES ('lastSyncCount',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(String(ingested)));
   cleanup.push(db.prepare("INSERT INTO sync_state (key,value) VALUES ('lastSyncErrors',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(lastSyncErrors).slice(0, 4e3)));
@@ -4131,18 +3746,13 @@ function triggerSync(env) {
 __name(triggerSync, "triggerSync");
 var SYNC_STALE_MS = 5 * 60 * 1e3;
 async function isSyncStale(env) {
-  const now = Date.now();
-  if (now - staleCheckAt < 6e4)
-    return staleCached;
-  staleCheckAt = now;
   try {
     const row = await env.DB.prepare("SELECT value FROM sync_state WHERE key='lastSyncAt'").first();
     const t = Date.parse(String(row?.value || ""));
-    staleCached = !Number.isFinite(t) || now - t > SYNC_STALE_MS;
+    return !Number.isFinite(t) || Date.now() - t > SYNC_STALE_MS;
   } catch {
-    staleCached = true;
+    return true;
   }
-  return staleCached;
 }
 __name(isSyncStale, "isSyncStale");
 var app = new Hono3();
@@ -4196,7 +3806,7 @@ app.get("/debug/sync", async (c) => {
 app.get("/debug/state", async (c) => {
   try {
     await ensureSchema(c.env.DB);
-    const rows = await c.env.DB.prepare("SELECT key, value FROM sync_state WHERE key NOT LIKE '%cache%' AND key NOT LIKE 'cfg:%'").all();
+    const rows = await c.env.DB.prepare("SELECT key, value FROM sync_state WHERE key NOT LIKE '%cache%'").all();
     const out = {};
     for (const r of rows.results || [])
       out[String(r.key)] = String(r.value).slice(0, 400);
@@ -4244,7 +3854,7 @@ app.get("/api/catalog", async (c) => {
       sql += " AND (title LIKE ? OR CAST(tmdb_id AS TEXT)=?)";
       params.push(`%${q.trim()}%`, q.trim());
     }
-    sql += " ORDER BY updated_at DESC, id DESC LIMIT 500";
+    sql += " ORDER BY updated_at DESC, id DESC LIMIT 300";
     const { results } = await c.env.DB.prepare(sql).bind(...params).all();
     return c.json({ items: results });
   } catch (e) {
@@ -4265,23 +3875,13 @@ app.get("/api/stream/:id", async (c) => {
     const url = item[HOST_FIELD[host]];
     if (!url)
       continue;
-    let playUrl = host === "streamtape" ? toStreamtapeProxy(new URL(c.req.url).origin, url) : url;
-    let webview = false;
-    if (host === "vidara") {
-      const direct = await extractVidara(url).catch(() => null);
-      if (direct)
-        playUrl = direct;
-      else
-        webview = true;
-    }
-    if (host === "lulustream")
-      webview = true;
+    const playUrl = host === "streamtape" ? toStreamtapeProxy(new URL(c.req.url).origin, url) : url;
     streams.push({
       name: `The Gate \xB7 ${HOST_LABEL[host]}`,
       title: item.title,
       host,
       url: playUrl,
-      webview,
+      webview: false,
       behaviorHints: { proxyHeaders: { request: headersForHost(c.env, host) } }
     });
   }
@@ -4299,10 +3899,10 @@ app.get("/manifest.json", (c) => {
     resources: ["catalog", "meta", "stream"],
     types: ["movie", "series"],
     catalogs: [
-      { type: "movie", id: "movies", name: "The Gate Movies", extra: [{ name: "search" }] },
-      { type: "series", id: "series", name: "The Gate Series", extra: [{ name: "search" }] },
-      { type: "series", id: "anime", name: "The Gate Anime", extra: [{ name: "search" }] },
-      { type: "series", id: "tv", name: "The Gate TV", extra: [{ name: "search" }] }
+      { type: "movie", id: "movies", name: "The Gate Movies", extraSupported: ["search"], extra: [SEARCH_EXTRA] },
+      { type: "series", id: "series", name: "The Gate Series", extraSupported: ["search"], extra: [SEARCH_EXTRA] },
+      { type: "series", id: "anime", name: "The Gate Anime", extraSupported: ["search"], extra: [SEARCH_EXTRA] },
+      { type: "series", id: "tv", name: "The Gate TV", extraSupported: ["search"], extra: [SEARCH_EXTRA] }
     ],
     behaviorHints: { adult: false, p2p: false }
   });
@@ -4315,31 +3915,6 @@ app.get("/catalog/:type/:id.json", async (c) => {
   const type = c.req.param("type");
   const id = c.req.path.match(/\/catalog\/(?:movie|series)\/([A-Za-z0-9_-]+)\.json$/)?.[1] ?? "series";
   const q = c.req.query("q");
-  const ckey = `cat:${type}:${id}:${q || ""}`;
-  const cachedCat = catalogMemCache.get(ckey);
-  if (cachedCat && Date.now() - cachedCat.at < 6e4) {
-    return c.json({ metas: cachedCat.body });
-  }
-  if (id === "kitsu_trending" || id === "kitsu_popular" || id === "kitsu_airing") {
-    const akey = `kitsu:${id}:${q || ""}`;
-    const hit = catalogMemCache.get(akey);
-    if (hit && Date.now() - hit.at < 30 * 60 * 1e3)
-      return c.json({ metas: hit.body });
-    let data = null;
-    if (q && q.trim())
-      data = await kitsuGet(`/anime?filter[text]=${encodeURIComponent(q.trim())}&page[limit]=50`);
-    else if (id === "kitsu_popular")
-      data = await kitsuGet(`/anime?sort=-userCount&page[limit]=50`);
-    else if (id === "kitsu_airing")
-      data = await kitsuGet(`/anime?filter[status]=current&sort=-userCount&page[limit]=50`);
-    else
-      data = await kitsuGet(`/trending/anime?limit=50`);
-    const rows = data?.data ?? [];
-    const metas2 = rows.map(kitsuMeta);
-    if (metas2.length)
-      catalogMemCache.set(akey, { body: metas2, at: Date.now() });
-    return c.json({ metas: metas2 });
-  }
   let sql = "SELECT * FROM media_items WHERE is_active=1 AND type=?";
   const params = [type];
   if (id === "anime" || id === "tv") {
@@ -4350,10 +3925,49 @@ app.get("/catalog/:type/:id.json", async (c) => {
     sql += " AND (title LIKE ? OR CAST(tmdb_id AS TEXT)=?)";
     params.push(`%${q.trim()}%`, q.trim());
   }
-  sql += " ORDER BY updated_at DESC, id DESC LIMIT 500";
+  sql += " ORDER BY updated_at DESC, id DESC LIMIT 300";
   const { results } = await c.env.DB.prepare(sql).bind(...params).all();
   const seen = /* @__PURE__ */ new Set();
-  const metas = results.filter((item) => {
+  return c.json({
+    metas: results.filter((item) => {
+      const key2 = `${item.tmdb_id}:${item.type}`;
+      if (seen.has(key2))
+        return false;
+      seen.add(key2);
+      return true;
+    }).map((item) => {
+      const cat = item.category || (item.type === "movie" ? "movie" : "tv");
+      const label = cat === "anime" ? "Anime" : cat === "movie" ? "Movie" : "Series";
+      return {
+        id: `tmdb:${item.tmdb_id}`,
+        type: item.type,
+        name: item.title,
+        poster: item.poster,
+        posterShape: "poster",
+        background: item.backdrop,
+        description: item.overview || item.title,
+        releaseInfo: label,
+        category: cat
+      };
+    })
+  });
+});
+var SEARCH_EXTRA = { name: "search", isRequired: false };
+async function buildCatalogMetas(env, type, categoryId, q) {
+  let sql = "SELECT * FROM media_items WHERE is_active=1 AND type=?";
+  const params = [type];
+  if (categoryId === "anime" || categoryId === "tv") {
+    sql += " AND category=?";
+    params.push(categoryId);
+  }
+  if (q && q.trim()) {
+    sql += " AND (title LIKE ? OR CAST(tmdb_id AS TEXT)=?)";
+    params.push(`%${q.trim()}%`, q.trim());
+  }
+  sql += " ORDER BY updated_at DESC, id DESC LIMIT 300";
+  const { results } = await env.DB.prepare(sql).bind(...params).all();
+  const seen = /* @__PURE__ */ new Set();
+  return results.filter((item) => {
     const key2 = `${item.tmdb_id}:${item.type}`;
     if (seen.has(key2))
       return false;
@@ -4374,41 +3988,41 @@ app.get("/catalog/:type/:id.json", async (c) => {
       category: cat
     };
   });
-  catalogMemCache.set(ckey, { body: metas, at: Date.now() });
-  return c.json({ metas });
+}
+__name(buildCatalogMetas, "buildCatalogMetas");
+app.get("/catalog/:type/:id/*", async (c) => {
+  const pm = new URL(c.req.url).pathname.match(/^\/catalog\/(movie|series)\/([A-Za-z0-9_-]+)\/(.+?)\.json$/);
+  if (!pm)
+    return c.json({ metas: [] });
+  const type = pm[1];
+  const categoryId = pm[2];
+  const extraPath = decodeURIComponent(pm[3] || "");
+  let q = null;
+  let skip = 0;
+  for (const part of extraPath.split("&")) {
+    const [k, v] = part.split("=");
+    if (!k)
+      continue;
+    if (k.toLowerCase() === "search" && v !== void 0)
+      q = decodeURIComponent(v.replace(/\+/g, " "));
+    if (k.toLowerCase() === "skip" && v)
+      skip = Math.max(0, parseInt(v, 10) || 0);
+  }
+  if (q === null)
+    q = c.req.query("q") ?? null;
+  try {
+    await ensureSchema(c.env.DB);
+    const metas = await buildCatalogMetas(c.env, type, categoryId, q);
+    return c.json({ metas: skip > 0 ? metas.slice(skip) : metas });
+  } catch (e) {
+    return c.json({ metas: [], err: String(e?.message ?? e).slice(0, 120) });
+  }
 });
 app.get("/meta/:type/:id.json", async (c) => {
   try {
     await ensureSchema(c.env.DB);
     if (await isSyncStale(c.env)) {
       c.executionCtx.waitUntil(triggerSync(c.env));
-    }
-    let kitsuMetaPath = null;
-    try {
-      kitsuMetaPath = decodeURIComponent(c.req.path).match(/^\/meta\/series\/kitsu:(\d+)\.json$/);
-    } catch {
-    }
-    if (kitsuMetaPath) {
-      const kid = parseInt(kitsuMetaPath[1], 10);
-      const j = await kitsuGet(`/anime/${kid}`);
-      const at = j?.data?.attributes || {};
-      if (!at.canonicalTitle && !at.titles)
-        return c.json({ meta: null });
-      const name = at.canonicalTitle || at.titles?.en || at.titles?.en_jp || `Anime ${kid}`;
-      const eps = Math.min(Math.max(at.episodeCount || 12, 1), 200);
-      const videos2 = [];
-      for (let n = 1; n <= eps; n++)
-        videos2.push({ id: `kitsu:${kid}:S1E${n}`, title: `${name} E${n}`, season: 1, episode: n });
-      return c.json({ meta: {
-        id: `kitsu:${kid}`,
-        type: "series",
-        name,
-        poster: at.posterImage?.large || at.posterImage?.original || null,
-        background: at.coverImage?.original || null,
-        description: String(at.synopsis || "").slice(0, 800),
-        genres: [],
-        videos: videos2
-      } });
     }
     const pm = c.req.path.match(/^\/meta\/(movie|series)\/(.+)\.json$/);
     const m = pm ? decodeURIComponent(pm[2] ?? "").match(/^(?:tmdb:)?(\d+)$/) : null;
@@ -4450,44 +4064,20 @@ app.get("/stream/:type/:id.json", async (c) => {
     await ensureSchema(c.env.DB);
     const pm = c.req.path.match(/^\/stream\/(movie|series)\/(.+)\.json$/);
     const raw2 = pm ? decodeURIComponent(pm[2] ?? "") : "";
-    const kitsuMatch = raw2.match(/^kitsu:(\d+)(?::(?:[Ss](\d+)[Ee](\d+)|(\d+):(\d+)))?$/);
-    const m = kitsuMatch ?? raw2.match(/^(?:tmdb:)?(\d+)(?::(?:[Ss](\d+)[Ee](\d+)|(\d+):(\d+)))?$/);
+    const m = raw2.match(/^(?:tmdb:)?(\d+)(?::(?:[Ss](\d+)[Ee](\d+)|(\d+):(\d+)))?$/);
     if (!pm || !m)
       return c.json({ streams: [] });
     const type = pm[1];
     const tmdbId = parseInt(m[1], 10);
     const season = m[2] != null ? parseInt(m[2], 10) : m[4] != null ? parseInt(m[4], 10) : null;
     const episode = m[3] != null ? parseInt(m[3], 10) : m[5] != null ? parseInt(m[5], 10) : null;
-    let rows;
-    if (kitsuMatch) {
-      const kid = parseInt(kitsuMatch[1], 10);
-      const j = await kitsuGet(`/anime/${kid}`);
-      const at = j?.data?.attributes || {};
-      const en = String(at.titles?.en || "").trim();
-      const canon = String(at.canonicalTitle || "").trim();
-      const jp = String(at.titles?.en_jp || "").trim();
-      let rowsArr = [];
-      for (const cand of [en, canon, jp].filter((x) => x.length > 2)) {
-        const tid = await tmdbSearchTvId(c.env, cand);
-        if (!tid)
-          continue;
-        const q = await c.env.DB.prepare("SELECT * FROM media_items WHERE tmdb_id=? AND type=? ORDER BY season, episode").bind(tid, "series").all();
-        if ((q.results || []).length) {
-          rowsArr = q.results;
-          break;
-        }
-      }
-      rows = rowsArr;
-    } else {
-      rows = (await c.env.DB.prepare("SELECT * FROM media_items WHERE tmdb_id=? AND type=? ORDER BY season, episode").bind(tmdbId, type).all()).results;
-    }
+    const { results: rows } = await c.env.DB.prepare("SELECT * FROM media_items WHERE tmdb_id=? AND type=? ORDER BY season, episode").bind(tmdbId, type).all();
     let matches = season != null && episode != null ? rows.filter((r) => Number(r.season) === season && Number(r.episode) === episode) : rows.filter((r) => r.season == null && r.episode == null);
     if (matches.length === 0 && season == null && episode == null) {
       matches = rows;
     }
     const streams = [];
-    const buildRow = /* @__PURE__ */ __name(async (item) => {
-      const rowStreams = [];
+    for (const item of matches) {
       for (const host of Object.keys(HOST_FIELD)) {
         if (HIDDEN_HOSTS.has(host))
           continue;
@@ -4503,29 +4093,14 @@ app.get("/stream/:type/:id.json", async (c) => {
           useWebview = true;
         }
         if (host === "streamtape") {
-          const stCode = url.match(/streamtape\.com\/v\/([A-Za-z0-9]+)/i)?.[1] ?? url.match(/streamtape\.com\/e\/([A-Za-z0-9]+)/i)?.[1] ?? url.match(/\/v2\/([A-Za-z0-9]+)\.mp4/i)?.[1];
-          if (stCode)
-            finalUrl = "https://streamtape.com/e/" + stCode;
+          const mxRef = url.match(/\/v2\/([A-Za-z0-9]+)\.mp4/i)?.[1];
+          finalUrl = mxRef ? "https://mxdrop.click/e/" + mxRef : url;
           useWebview = true;
         }
         if (host === "mixdrop") {
           const ref = url.match(/\/(?:e|f|v)\/([A-Za-z0-9]+)/i)?.[1] ?? url.match(/\/v2\/([A-Za-z0-9]+)\.mp4/i)?.[1] ?? url.match(/(?:mixdrop|mxdrop)[^/]*\/e\/([A-Za-z0-9]+)/i)?.[1];
           if (ref)
             finalUrl = "https://mxdrop.click/e/" + ref;
-          useWebview = true;
-        }
-        if (host === "vidara") {
-          const direct = await cachedLink(c.env, "vidara:" + url, 6 * 60 * 60 * 1e3, () => extractVidara(url));
-          if (direct) {
-            finalUrl = direct;
-            useWebview = false;
-          } else {
-            finalUrl = url;
-            useWebview = true;
-          }
-        }
-        if (host === "lulustream") {
-          finalUrl = url;
           useWebview = true;
         }
         if (host === "earnvids") {
@@ -4547,9 +4122,10 @@ app.get("/stream/:type/:id.json", async (c) => {
           if (ufId) {
             const key2 = c.env.UFOLOAD_API_KEY || c.env.UFOLOAD_KEY;
             if (key2) {
-              const playback = await cachedLink(c.env, "ufo:" + ufId, 2 * 60 * 60 * 1e3, async () => {
+              try {
                 const ctrl = new AbortController();
                 const timer = setTimeout(() => ctrl.abort(), 15e3);
+                let playback;
                 try {
                   const links = await fetch("https://ufoload.com/api/v1/files/" + ufId + "/links", {
                     method: "POST",
@@ -4558,17 +4134,18 @@ app.get("/stream/:type/:id.json", async (c) => {
                   });
                   if (links.ok) {
                     const j = await links.json().catch(() => null);
-                    return typeof j?.playback === "string" && /^https?:\/\//.test(j.playback) ? j.playback : null;
+                    playback = typeof j?.playback === "string" ? j.playback : void 0;
                   }
-                  return null;
                 } finally {
                   clearTimeout(timer);
                 }
-              });
-              if (playback && /^https?:\/\//.test(playback)) {
-                finalUrl = playback;
-                useWebview = false;
-              } else {
+                if (playback && /^https?:\/\//.test(playback)) {
+                  finalUrl = playback;
+                  useWebview = false;
+                } else {
+                  continue;
+                }
+              } catch {
                 continue;
               }
             }
@@ -4581,7 +4158,7 @@ app.get("/stream/:type/:id.json", async (c) => {
           const byRef = url.match(/\/(?:e|f|v)\/([A-Za-z0-9]+)/i)?.[1];
           if (byRef) {
             try {
-              const dom = await fetchJson("https://api.byse.sx/get/domain?key=" + encodeURIComponent(await byseKey(c.env)));
+              const dom = await fetchJson("https://api.byse.sx/get/domain?key=" + encodeURIComponent(c.env.BYSE_API_KEY ?? ""));
               const nd = dom.json?.embed_domain || dom.json?.new_domain || "";
               const host2 = nd.replace(/^https?:\/\//, "").replace(/\/$/, "");
               if (host2) {
@@ -4595,7 +4172,7 @@ app.get("/stream/:type/:id.json", async (c) => {
           }
           useWebview = true;
         }
-        rowStreams.push({
+        streams.push({
           name: `The Gate \xB7 ${HOST_LABEL[host]}`,
           title: item.season != null ? `${item.title} S${item.season}E${item.episode}` : item.title,
           host,
@@ -4607,12 +4184,6 @@ app.get("/stream/:type/:id.json", async (c) => {
           }
         });
       }
-      return rowStreams;
-    }, "buildRow");
-    const rowResults = await Promise.all(matches.slice(0, 12).map((item) => buildRow(item).catch(() => [])));
-    for (const rs of rowResults) {
-      if (rs && rs.length)
-        streams.push(...rs);
     }
     streams.sort((a, b) => (a.webview ? 1 : 0) - (b.webview ? 1 : 0));
     if (c.req.query("debug") != null) {
@@ -4707,7 +4278,7 @@ app.get("/debug/discovery", async (c) => {
   try {
     const mdCache = /* @__PURE__ */ new Map();
     try {
-      const cacheRows = await c.env.DB.prepare("SELECT key, value FROM sync_state WHERE key LIKE 'mdfolder%'").all();
+      const cacheRows = await c.env.DB.prepare("SELECT key, value FROM sync_state WHERE key LIKE 'mdfolder:%'").all();
       for (const r of cacheRows.results || [])
         mdCache.set(r.key, parseInt(r.value, 10) || 0);
     } catch {
@@ -4720,8 +4291,6 @@ app.get("/debug/discovery", async (c) => {
       ...await listUfoloadUploads(c.env),
       ...await listEarnvidsUploads(c.env),
       ...await listDoodstreamUploads(c.env),
-      ...await listVidaraUploads(c.env),
-      ...await listLulustreamUploads(c.env),
       ...parseUploadsJson(c.env)
     ];
     const norm = /* @__PURE__ */ __name((u) => {
@@ -5386,12 +4955,6 @@ app.get("/resolve", async (c) => {
       } else if (/ufoload/i.test(hname)) {
         hostDirect = await extractUfoload(target.href);
         via = "ufoload";
-      } else if (/vixeo\.io|vidsonic\.net/i.test(hname)) {
-        hostDirect = await extractVixeo(target.href);
-        via = "vixeo";
-      } else if (/vidara\.to|oisauh\.com/i.test(hname)) {
-        hostDirect = await extractVidara(target.href);
-        via = "vidara";
       } else if (/dood/i.test(hname)) {
         const code = (target.pathname.match(/\/(?:e|d|file)\/([A-Za-z0-9]+)/i) || [])[1];
         if (code) {
@@ -5520,48 +5083,6 @@ app.get("/proxy", async (c) => {
     return new Response(res.body, { status: res.status, headers: out });
   } catch (e) {
     return c.json({ ok: false, error: String(e?.message ?? e) }, 502);
-  }
-});
-app.get("/debug/fixtitle", async (c) => {
-  try {
-    await ensureSchema(c.env.DB);
-    const key2 = c.env.TMDB_API_KEY;
-    if (!key2)
-      return c.json({ ok: false, error: "no TMDB_API_KEY" }, 500);
-    const only = c.req.query("id");
-    const { results: rows } = only ? await c.env.DB.prepare("SELECT id, tmdb_id, type, title FROM media_items WHERE tmdb_id=?").bind(parseInt(only, 10)).all() : await c.env.DB.prepare(
-      "SELECT id, tmdb_id, type, title FROM media_items WHERE is_title_only=0 AND (lower(title) IN ('untitled video','untitled','video','movie','series','download','vidara','streamtape') OR title LIKE 'video %' OR title LIKE 'untitled %')"
-    ).all();
-    let fixed = 0;
-    const fixes = [];
-    for (const r of rows) {
-      if (!r.tmdb_id)
-        continue;
-      try {
-        const d = await fetchJsonRetry(`https://api.themoviedb.org/3/${r.type}/${r.tmdb_id}?api_key=${key2}&language=en-US`);
-        if (!d.ok) {
-          fixes.push({ id: r.id, error: `tmdb ${d.status ?? "?"}` });
-          continue;
-        }
-        const t = String(d.json?.title || d.json?.name || "").trim();
-        if (!t) {
-          fixes.push({ id: r.id, error: "empty title" });
-          continue;
-        }
-        if (t.toLowerCase() !== String(r.title).toLowerCase()) {
-          await c.env.DB.prepare("UPDATE media_items SET title=?, updated_at=datetime('now') WHERE id=?").bind(t, r.id).run();
-          fixes.push({ id: r.id, from: r.title, to: t });
-          fixed++;
-        } else {
-          fixes.push({ id: r.id, same: true });
-        }
-      } catch (err) {
-        fixes.push({ id: r.id, error: String(err).slice(0, 120) });
-      }
-    }
-    return c.json({ ok: true, checked: rows.length, fixed, fixes });
-  } catch (e) {
-    return c.json({ ok: false, error: String(e) }, 500);
   }
 });
 app.get("/debug/names", async (c) => {
@@ -5741,68 +5262,11 @@ app.get("/debug/rename", async (c) => {
 });
 app.get("/debug/clearcache", async (c) => {
   try {
-    await c.env.DB.prepare("DELETE FROM sync_state WHERE key IN ('uploads_cache','uploads_cache_at','mxcooldown','sync_cursor') OR key LIKE 'uploads_cache%'").run();
+    await c.env.DB.prepare("DELETE FROM sync_state WHERE key IN ('uploads_cache','uploads_cache_at','mxcooldown','sync_cursor')").run();
     return c.json({ ok: true, cleared: true }, 200, GATE_RESOLVE_CORS);
   } catch (e) {
     return c.json({ ok: false, error: String(e).slice(0, 150) }, 500);
   }
-});
-app.get("/debug/delrow", async (c) => {
-  const raw2 = c.req.query("id") || "";
-  const ids = raw2.split(",").map((s) => s.trim()).filter(Boolean);
-  if (!ids.length)
-    return c.json({ ok: false, error: "id required" }, 400);
-  const deleted = [];
-  const failed = [];
-  for (const id of ids) {
-    try {
-      await c.env.DB.prepare("DELETE FROM media_items WHERE id=?").bind(id).run();
-      deleted.push(id);
-    } catch (e) {
-      failed.push(id + ": " + String(e?.message ?? e).slice(0, 80));
-    }
-  }
-  return c.json({ ok: failed.length === 0, deleted, failed }, 200, GATE_RESOLVE_CORS);
-});
-app.post("/debug/seturl", async (c) => {
-  const body = await c.req.json().catch(() => null);
-  if (!Array.isArray(body))
-    return c.json({ ok: false, error: "JSON array required" }, 400);
-  const HOSTCOL = {
-    streamtape: "streamtape_url",
-    vidmoly: "vidmoly_url",
-    mixdrop: "mixdrop_url",
-    ufoload: "ufoload_url",
-    abyss: "abyss_url",
-    byse: "byse_url",
-    earnvids: "earnvids_url",
-    doodstream: "doodstream_url",
-    vidara: "vidara_url",
-    lulustream: "lulustream_url"
-  };
-  let updated = 0;
-  const errors = [];
-  for (const r of body) {
-    const id = String(r?.id || "");
-    const host = String(r?.host || "").toLowerCase();
-    const url = String(r?.url ?? "");
-    const col = HOSTCOL[host];
-    if (!id || !col) {
-      errors.push("bad row: " + JSON.stringify(r).slice(0, 70));
-      continue;
-    }
-    try {
-      await c.env.DB.prepare(`UPDATE media_items SET ${col}=?, updated_at=datetime('now') WHERE id=?`).bind(url, id).run();
-      updated++;
-    } catch (e) {
-      errors.push(id + ": " + String(e?.message ?? e).slice(0, 80));
-    }
-  }
-  try {
-    await c.env.DB.prepare("UPDATE media_items SET is_active=0, updated_at=datetime('now') WHERE is_active=1 AND streamtape_url='' AND vidmoly_url='' AND mixdrop_url='' AND ufoload_url='' AND abyss_url='' AND byse_url='' AND earnvids_url='' AND doodstream_url='' AND vidara_url='' AND lulustream_url='' AND is_title_only=0").run();
-  } catch {
-  }
-  return c.json({ ok: errors.length === 0, updated, errors }, 200, GATE_RESOLVE_CORS);
 });
 app.get("/catalog/ufoload.json", async (c) => {
   try {
@@ -5885,7 +5349,7 @@ app.get("/debug/cleanup-dead", async (c) => {
       } catch {
       }
     }
-    await c.env.DB.prepare("UPDATE media_items SET is_active=0, updated_at=datetime('now') WHERE is_active=1 AND streamtape_url='' AND vidmoly_url='' AND mixdrop_url='' AND ufoload_url='' AND abyss_url='' AND byse_url='' AND earnvids_url='' AND doodstream_url='' AND vidara_url='' AND lulustream_url='' AND is_title_only=0").run();
+    await c.env.DB.prepare("UPDATE media_items SET is_active=0, updated_at=datetime('now') WHERE is_active=1 AND streamtape_url='' AND vidmoly_url='' AND mixdrop_url='' AND ufoload_url='' AND abyss_url='' AND byse_url='' AND earnvids_url='' AND doodstream_url='' AND is_title_only=0").run();
     return c.json({ ok: true, checked, dead }, 200, GATE_RESOLVE_CORS);
   } catch (e) {
     return c.json({ ok: false, error: String(e).slice(0, 200) });
@@ -6046,349 +5510,6 @@ app.get("/debug/delwatch", async (c) => {
   const r = await c.env.DB.prepare("DELETE FROM watchlist WHERE file_name LIKE ?").bind(like).run();
   return c.json({ ok: true, changes: r.changes || 0 }, 200, GATE_RESOLVE_CORS);
 });
-app.get("/debug/tmdb", async (c) => {
-  const name = c.req.query("name") || "";
-  if (!name)
-    return c.json({ ok: false, error: "name required" }, 400);
-  const p = parseFilename(name);
-  const m = await tmdbMatch(c.env, p);
-  return c.json({ ok: !!m, input: name, title: p.title, tmdbId: m?.tmdbId ?? null, type: m?.type ?? null, name: m?.name ?? null }, 200, GATE_RESOLVE_CORS);
-});
-app.get("/debug/setlulu", async (c) => {
-  const key2 = String(c.req.query("key") || "").trim();
-  if (!/^[A-Za-z0-9]{12,80}$/.test(key2))
-    return c.json({ ok: false, error: "valid api key required" }, 400);
-  try {
-    await c.env.DB.prepare("INSERT INTO sync_state (key,value) VALUES ('cfg:lulu_key',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(key2).run();
-    return c.json({ ok: true, stored: true }, 200, GATE_RESOLVE_CORS);
-  } catch (e) {
-    return c.json({ ok: false, error: String(e?.message ?? e).slice(0, 150) }, 500);
-  }
-});
-app.get("/debug/setbyse", async (c) => {
-  const key2 = String(c.req.query("key") || "").trim();
-  if (!/^[A-Za-z0-9]{12,80}$/.test(key2))
-    return c.json({ ok: false, error: "valid api key required" }, 400);
-  try {
-    await c.env.DB.prepare("INSERT INTO sync_state (key,value) VALUES ('cfg:byse_key',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(key2).run();
-    return c.json({ ok: true, stored: true }, 200, GATE_RESOLVE_CORS);
-  } catch (e) {
-    return c.json({ ok: false, error: String(e?.message ?? e).slice(0, 150) }, 500);
-  }
-});
-app.get("/debug/setvidara", async (c) => {
-  const key2 = String(c.req.query("key") || "").trim();
-  if (!/^[a-f0-9]{32,80}$/i.test(key2))
-    return c.json({ ok: false, error: "valid api key required" }, 400);
-  try {
-    await c.env.DB.prepare("INSERT INTO sync_state (key,value) VALUES ('cfg:vidara_key',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(key2).run();
-    return c.json({ ok: true, stored: true, videos_hint: "run /debug/runsync" }, 200, GATE_RESOLVE_CORS);
-  } catch (e) {
-    return c.json({ ok: false, error: String(e?.message ?? e).slice(0, 150) }, 500);
-  }
-});
-app.get("/debug/vixeo", async (c) => {
-  const target = gateParseExternalUrl(c.req.query("url") || "");
-  if (!target)
-    return c.json({ ok: false, error: "valid url required" }, 400);
-  try {
-    const direct = await extractVixeo(target.href);
-    return c.json({ ok: !!direct, url: direct, type: direct && /\.m3u8/i.test(direct) ? "m3u8" : "mp4" }, 200, GATE_RESOLVE_CORS);
-  } catch (e) {
-    return c.json({ ok: false, error: String(e?.message ?? e).slice(0, 200) }, 500);
-  }
-});
-app.get("/debug/vidara", async (c) => {
-  const target = gateParseExternalUrl(c.req.query("url") || "");
-  if (!target)
-    return c.json({ ok: false, error: "valid url required" }, 400);
-  try {
-    const direct = await extractVidara(target.href);
-    return c.json({ ok: !!direct, url: direct, type: direct && /\.m3u8/i.test(direct) ? "m3u8" : "mp4" }, 200, GATE_RESOLVE_CORS);
-  } catch (e) {
-    return c.json({ ok: false, error: String(e?.message ?? e).slice(0, 200) }, 500);
-  }
-});
-app.get("/debug/mixrename", async (c) => {
-  const fileRef = (c.req.query("file") || "").replace(/[^A-Za-z0-9]/g, "");
-  const newName = c.req.query("name") || "";
-  const E = c.env.MIXDROP_EMAIL || "";
-  const K = c.env.MIXDROP_KEY || "";
-  if (!fileRef || !newName || !E || !K)
-    return c.json({ ok: false, error: "file, name, MIXDROP_EMAIL/KEY required" }, 400);
-  try {
-    const u = `https://api.mixdrop.ag/file/rename?email=${encodeURIComponent(E)}&key=${encodeURIComponent(K)}&file=${encodeURIComponent(fileRef)}&name=${encodeURIComponent(newName)}`;
-    const r = await fetchJson(u);
-    return c.json({ ok: !!r.ok, status: r.status, body: String(r.text || "").slice(0, 200), file: fileRef, name: newName }, 200, GATE_RESOLVE_CORS);
-  } catch (e) {
-    return c.json({ ok: false, error: String(e).slice(0, 150) }, 500);
-  }
-});
-app.get("/debug/ufoname", async (c) => {
-  const fid = (c.req.query("file") || "").replace(/[^A-Za-z0-9]/g, "");
-  const newName = c.req.query("name") || "";
-  const key2 = c.env.UFOLOAD_API_KEY || c.env.UFOLOAD_KEY || "";
-  if (!fid || !newName || !key2)
-    return c.json({ ok: false, error: "file, name, UFOLOAD key required" }, 400);
-  const tries = [];
-  for (const body of [{ name: newName }, { title: newName }]) {
-    try {
-      const r = await fetch(`https://ufoload.com/api/v1/files/${fid}`, {
-        method: "PATCH",
-        headers: { Authorization: "Bearer " + key2, "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(body)
-      });
-      const text = await r.text();
-      tries.push({ body: Object.keys(body)[0], status: r.status, resp: text.slice(0, 160) });
-      if (r.ok)
-        return c.json({ ok: true, file: fid, name: newName, tries }, 200, GATE_RESOLVE_CORS);
-    } catch (e) {
-      tries.push({ error: String(e?.message ?? e).slice(0, 120) });
-    }
-  }
-  return c.json({ ok: false, file: fid, name: newName, tries }, 200, GATE_RESOLVE_CORS);
-});
-app.post("/debug/insert", async (c) => {
-  const body = await c.req.json().catch(() => null);
-  if (!Array.isArray(body))
-    return c.json({ ok: false, error: "JSON array required" }, 400);
-  const HOSTCOL = {
-    streamtape: "streamtape_url",
-    vidmoly: "vidmoly_url",
-    mixdrop: "mixdrop_url",
-    ufoload: "ufoload_url",
-    abyss: "abyss_url",
-    byse: "byse_url",
-    earnvids: "earnvids_url",
-    doodstream: "doodstream_url",
-    vidara: "vidara_url",
-    lulustream: "lulustream_url"
-  };
-  let inserted = 0;
-  const errors = [];
-  const key2 = c.env.TMDB_API_KEY;
-  for (const r of body) {
-    const tmdbId = Number(r.tmdbId);
-    const host = String(r.host || "").toLowerCase();
-    const url = String(r.url || "");
-    const season = r.season != null ? Number(r.season) : null;
-    const episode = r.episode != null ? Number(r.episode) : null;
-    const col = HOSTCOL[host];
-    if (!tmdbId || !col || !url) {
-      errors.push("bad row: " + JSON.stringify(r).slice(0, 60));
-      continue;
-    }
-    try {
-      const kind = season != null || episode != null ? "tv" : "movie";
-      const d = await fetchJson(`https://api.themoviedb.org/3/${kind}/${tmdbId}?api_key=${key2}&language=en-US`);
-      const j = d.json || {};
-      const title = String(j.name || j.title || r.title || "Unknown");
-      const poster = j.poster_path ? `https://image.tmdb.org/t/p/w500${j.poster_path}` : "";
-      const backdrop = j.backdrop_path ? `https://image.tmdb.org/t/p/w1280${j.backdrop_path}` : "";
-      const overview = String(j.overview || "");
-      const rating = typeof j.vote_average === "number" ? j.vote_average : 0;
-      const genres = (j.genres || []).map((g) => String(g.name || ""));
-      const origin = String(j.origin_country?.[0] || "");
-      const category = kind === "movie" ? "movie" : genres.some((g) => /animation|anime/i.test(g)) || origin === "JP" ? "anime" : "tv";
-      const id = `${tmdbId}:${kind === "movie" ? "movie" : "series"}:${season ?? 0}:${episode ?? 0}`;
-      const cols = ["id", "tmdb_id", "type", "title", "poster", "backdrop", "overview", "rating", "season", "episode", "category", col, "is_active"];
-      const vals = [id, tmdbId, kind === "movie" ? "movie" : "series", title, poster, backdrop, overview, rating, season, episode, category, url, 1];
-      const placeholders = cols.map(() => "?").join(",");
-      await c.env.DB.prepare(
-        `INSERT INTO media_items (${cols.join(",")}) VALUES (${placeholders})
-         ON CONFLICT(id) DO UPDATE SET ${col}=excluded.${col}, title=excluded.title, poster=excluded.poster, backdrop=excluded.backdrop, overview=excluded.overview, is_active=1, updated_at=datetime('now')`
-      ).bind(...vals).run();
-      inserted++;
-    } catch (e) {
-      errors.push(String(e?.message ?? e).slice(0, 80));
-    }
-  }
-  return c.json({ ok: true, inserted, errors: errors.slice(0, 10) }, 200, GATE_RESOLVE_CORS);
-});
-async function validateLinks(env, limit) {
-  const db = env.DB;
-  let cur = 0;
-  try {
-    const cr = await db.prepare("SELECT value FROM sync_state WHERE key='validate_cursor'").first();
-    cur = parseInt(cr?.value || "0", 10) || 0;
-  } catch {
-  }
-  let rows = [];
-  try {
-    const { results } = await db.prepare(
-      "SELECT id, streamtape_url, mixdrop_url, ufoload_url, vidara_url FROM media_items WHERE is_active=1 ORDER BY id LIMIT ? OFFSET ?"
-    ).bind(limit, cur).all();
-    rows = results || [];
-  } catch {
-  }
-  if (rows.length === 0 && cur > 0) {
-    cur = 0;
-    try {
-      const { results } = await db.prepare(
-        "SELECT id, streamtape_url, mixdrop_url, ufoload_url, vidara_url FROM media_items WHERE is_active=1 ORDER BY id LIMIT ? OFFSET 0"
-      ).bind(limit).all();
-      rows = results || [];
-    } catch {
-    }
-  }
-  const login = String(env.STREAMTAPE_USER || env.STREAMTAPE_LOGIN || "");
-  const stKey = String(env.STREAMTAPE_KEY || "");
-  const mxEmail = String(env.MIXDROP_EMAIL || "");
-  const mxKey = String(env.MIXDROP_KEY || "");
-  const ufKey = String(env.UFOLOAD_API_KEY || env.UFOLOAD_KEY || "");
-  const stmts = [];
-  let cleared = 0;
-  const rowKeyOfName = /* @__PURE__ */ __name((name) => {
-    const s = String(name || "");
-    const m = s.match(/tmdb[_\s]?(\d+)/i);
-    if (!m)
-      return "";
-    const tid = parseInt(m[1], 10) || 0;
-    const se = s.match(/[Ss](\d{1,2})[ ._-]?[Ee](\d{1,3})/);
-    return se ? `${tid}:series:${parseInt(se[1], 10)}:${parseInt(se[2], 10)}` : `${tid}:movie:0:0`;
-  }, "rowKeyOfName");
-  for (const r of rows) {
-    const st = String(r.streamtape_url || "");
-    const mx = String(r.mixdrop_url || "");
-    const uf = String(r.ufoload_url || "");
-    const vd = String(r.vidara_url || "");
-    let stDead = false, mxDead = false, ufDead = false, vdDead = false;
-    let stMismatch = false, mxMismatch = false;
-    let stRef = "", mxRef = "", ufId = "", vdRef = "";
-    if (st.includes("streamtape") && login && stKey) {
-      const ref = st.match(/\/(?:e|v|f|file)\/([A-Za-z0-9]+)/)?.[1] || "";
-      if (ref) {
-        stRef = ref;
-        try {
-          const j = await fetchJson(`https://api.streamtape.com/file/info?file=${ref}&login=${encodeURIComponent(login)}&key=${encodeURIComponent(stKey)}`);
-          const info = j.json?.result?.[ref];
-          if (j.ok && j.json && info) {
-            stDead = !(Number(info.status) === 200 && info.name);
-            if (!stDead) {
-              const k = rowKeyOfName(String(info.name || ""));
-              if (k && k !== String(r.id))
-                stMismatch = true;
-            }
-          }
-        } catch {
-        }
-      }
-    }
-    if (mx && mxEmail && mxKey) {
-      const ref = mx.match(/\/(?:e|f|v)\/([A-Za-z0-9]+)/)?.[1] || mx.match(/\/v2\/([A-Za-z0-9]+)\.mp4/)?.[1] || "";
-      if (ref) {
-        mxRef = ref;
-        try {
-          const j = await fetchJson(`https://api.mixdrop.ag/fileinfo?ref=${ref}&email=${encodeURIComponent(mxEmail)}&key=${encodeURIComponent(mxKey)}`);
-          if (j.ok && j.json) {
-            const res = j.json.result || {};
-            if (j.json.success === true) {
-              mxDead = res.deleted === true || res.status && !/OK/i.test(String(res.status));
-              if (!mxDead) {
-                const k = rowKeyOfName(String(res.title || ""));
-                if (k && k !== String(r.id))
-                  mxMismatch = true;
-              }
-            } else if (/invalid file ref/i.test(String(res.msg || "")))
-              mxDead = true;
-          }
-        } catch {
-        }
-      }
-    }
-    if (uf && ufKey) {
-      const fid = uf.match(/\/files\/([A-Za-z0-9]+)/)?.[1] || "";
-      if (fid) {
-        ufId = fid;
-        try {
-          const res = await fetch(`https://ufoload.com/api/v1/files/${fid}/links`, {
-            method: "POST",
-            headers: { Authorization: "Bearer " + ufKey, Accept: "application/json" }
-          });
-          if (res.status === 404 || res.status === 410)
-            ufDead = true;
-        } catch {
-        }
-      }
-    }
-    if (vd) {
-      const code = vd.match(/vidara\.[a-z]+\/([A-Za-z0-9]+)/i)?.[1] || "";
-      if (code) {
-        vdRef = code;
-        try {
-          const vk = await vidaraKey(env);
-          if (vk) {
-            const j = await fetchJson(`https://api.vidara.so/v1/video/info?api_key=${encodeURIComponent(vk)}&filecode=${encodeURIComponent(code)}`);
-            const arr = j.json?.result;
-            const row = Array.isArray(arr) ? arr[0] : arr;
-            if (j.ok && j.json && row) {
-              vdDead = !(String(row.status || "") === "active" && Number(row.file_active) === 1);
-            }
-          }
-        } catch {
-        }
-      }
-    }
-    if (stDead && stRef)
-      stmts.push(db.prepare("INSERT INTO sync_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind("deadref:streamtape:" + stRef, "1"));
-    if (mxDead && mxRef)
-      stmts.push(db.prepare("INSERT INTO sync_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind("deadref:mixdrop:" + mxRef, "1"));
-    if (ufDead && ufId)
-      stmts.push(db.prepare("INSERT INTO sync_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind("deadref:ufoload:" + ufId, "1"));
-    if (vdDead && vdRef)
-      stmts.push(db.prepare("INSERT INTO sync_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind("deadref:vidara:" + vdRef, "1"));
-    if (stDead) {
-      stmts.push(db.prepare("UPDATE media_items SET streamtape_url='' WHERE id=?").bind(r.id));
-      cleared++;
-    }
-    if (mxDead) {
-      stmts.push(db.prepare("UPDATE media_items SET mixdrop_url='' WHERE id=?").bind(r.id));
-      cleared++;
-    }
-    if (ufDead) {
-      stmts.push(db.prepare("UPDATE media_items SET ufoload_url='' WHERE id=?").bind(r.id));
-      cleared++;
-    }
-    if (vdDead) {
-      stmts.push(db.prepare("UPDATE media_items SET vidara_url='' WHERE id=?").bind(r.id));
-      cleared++;
-    }
-    if (stMismatch) {
-      stmts.push(db.prepare("UPDATE media_items SET streamtape_url='' WHERE id=?").bind(r.id));
-      cleared++;
-    }
-    if (mxMismatch) {
-      stmts.push(db.prepare("UPDATE media_items SET mixdrop_url='' WHERE id=?").bind(r.id));
-      cleared++;
-    }
-  }
-  if (stmts.length) {
-    try {
-      await db.batch(stmts);
-    } catch {
-    }
-    try {
-      await db.prepare("UPDATE media_items SET is_active=0, updated_at=datetime('now') WHERE is_active=1 AND streamtape_url='' AND vidmoly_url='' AND mixdrop_url='' AND ufoload_url='' AND abyss_url='' AND byse_url='' AND earnvids_url='' AND doodstream_url='' AND vidara_url='' AND lulustream_url='' AND is_title_only=0").run();
-    } catch {
-    }
-  }
-  const next = cur + rows.length;
-  try {
-    await db.prepare("INSERT INTO sync_state (key,value) VALUES ('validate_cursor',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(String(next)).run();
-  } catch {
-  }
-  return { checked: rows.length, cleared, cursor: next };
-}
-__name(validateLinks, "validateLinks");
-app.get("/debug/validate", async (c) => {
-  const limit = Math.min(parseInt(c.req.query("limit") || "25", 10) || 25, 30);
-  try {
-    const r = await validateLinks(c.env, limit);
-    return c.json({ ok: true, ...r }, 200, GATE_RESOLVE_CORS);
-  } catch (e) {
-    return c.json({ ok: false, error: String(e?.message ?? e).slice(0, 200) }, 500);
-  }
-});
 var src_default = {
   fetch: app.fetch,
   async scheduled(_event, env, ctx) {
@@ -6398,10 +5519,28 @@ var src_default = {
       ctx.waitUntil(triggerSync(env));
     } catch {
     }
-    try {
-      ctx.waitUntil(validateLinks(env, 3).catch(() => void 0));
-    } catch {
+  }
+};
+var GATE_CACHE_TTL = 45;
+var __gateOrigFetch = src_default.fetch.bind(src_default);
+src_default.fetch = async function(request, env, ctx) {
+  try {
+    const u = new URL(request.url);
+    const cacheable = request.method === "GET" && (u.pathname === "/api/catalog" || u.pathname.startsWith("/catalog/") || u.pathname === "/manifest.json");
+    const cache = globalThis.caches && globalThis.caches.default;
+    if (!cacheable || !cache) return __gateOrigFetch(request, env, ctx);
+    const key = new Request(u.toString(), { method: "GET" });
+    const hit = await cache.match(key);
+    if (hit) return hit;
+    const res = await __gateOrigFetch(request, env, ctx);
+    if (res && res.status === 200) {
+      const copy = res.clone();
+      copy.headers.set("Cache-Control", "public, max-age=" + GATE_CACHE_TTL);
+      ctx.waitUntil(cache.put(key, copy));
     }
+    return res;
+  } catch (e) {
+    return __gateOrigFetch(request, env, ctx);
   }
 };
 export {
@@ -6409,3 +5548,4 @@ export {
   scheduled
 };
 //# sourceMappingURL=index.js.map
+

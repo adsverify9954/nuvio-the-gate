@@ -4,7 +4,8 @@ main = "my-anime-gate.js"
 compatibility_date = "2024-11-01"
 
 [triggers]
-crons = ["* * * * *"]
+# every 2 min: D1 free tier read budget bachane ke liye (pehle har minute tha)
+crons = ["*/2 * * * *"]
 
 [[d1_databases]]
 binding = "DB"
