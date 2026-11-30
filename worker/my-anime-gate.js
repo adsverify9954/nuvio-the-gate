@@ -2358,14 +2358,15 @@ async function ensureSchema(db) {
 }
 __name(ensureSchema, "ensureSchema");
 function parseFilename(fileName) {
-  const clean = fileName.replace(/\.[a-z0-9]+$/i, "").replace(/\[[^\]]*\]/g, " ").replace(/_[^_]*_(?=\s|$)/g, " ").replace(/\b(480p|720p|1080p|2160p|4k|WEB-?DL|WEB-?Rip|WEB|BluRay|BDRip|BRRip|HDRip|CAM|TS|REMUX|DVD|x26[45]|HEVC|H\.?26[45]|AVC|AAC\s?2\s?0|Multi\s?Audio|ESub|ESubs|Subbed|Dubbed|Dual|Multi|HDR10\+?|10bit|AnimeDubHindi|Anime\s?Dub\s?Hindi|HindiDub|PROPER|REPACK|AMZN|NF|DNP|UNCUT|CBFC|ORG|HDTC|HDTV|PDTV|HC-?ESubs?|JioHotstar)\b/gi, " ").replace(/\b(Hindi|Tamil|Telugu|English|Malayalam|Kannada|Bengali|Polish|Spanish|French|Russian|Arabic|Korean|Japanese|Chinese|Portuguese|Italian|German|Turkish|Indonesian|Thai|Vietnamese)(?:[-\s]+(?:Hindi|Tamil|Telugu|English|Malayalam|Kannada|Bengali|Polish|Spanish|French|Russian|Arabic|Korean|Japanese|Chinese|Portuguese|Italian|German|Turkish|Indonesian|Thai|Vietnamese))*[-\s]?/gi, " ").replace(/[._]+/g, " ").replace(/\s+/g, " ").trim();
+  const clean = fileName.replace(/\.[a-z0-9]+$/i, "").replace(/\[[^\]]*\]/g, " ").replace(/_[^_]*_(?=\s|$)/g, " ").replace(/\b(480p|720p|1080p|2160p|4k|WEB-?DL|WEB-?Rip|WEB|BluRay|BDRip|BRRip|HDRip|CAM|TS|REMUX|DVD|x26[45]|HEVC|H\.?26[45]|AVC|AAC\s?2\s?0|Multi\s?Audio|ESub|ESubs|Subbed|Dubbed|Dual|Multi|HDR10\+?|10bit|AnimeDubHindi|Anime\s?Dub\s?Hindi|HindiDub|PROPER|REPACK|AMZN|NF|DNP|UNCUT|CBFC|ORG|HDTC|HDTV|PDTV|HC-?ESubs?|JioHotstar)\b/gi, " ").replace(/\b(?:Vega?Movies?|VeGamovies|VegaMoviez|ZEE5|Zee5|JioCinema|JioHotstar|Hotstar|SonyLIV|MXPlayer|ALTBalaji|Voot)\b\s*(?:TV|Tw|TW)?/gi, " ").replace(/\bAudio\s*Hin\s*[-_]?\s*Eng\b|\bHin\s*[-_]?\s*Eng\b|\bHin\s*[-_]?\s*Tam\b/gi, " ").replace(/\b(Hindi|Tamil|Telugu|English|Malayalam|Kannada|Bengali|Polish|Spanish|French|Russian|Arabic|Korean|Japanese|Chinese|Portuguese|Italian|German|Turkish|Indonesian|Thai|Vietnamese)(?:[-\s]+(?:Hindi|Tamil|Telugu|English|Malayalam|Kannada|Bengali|Polish|Spanish|French|Russian|Arabic|Korean|Japanese|Chinese|Portuguese|Italian|German|Turkish|Indonesian|Thai|Vietnamese))*[-\s]?/gi, " ").replace(/[._]+/g, " ").replace(/\s+/g, " ").trim();
   const out = { tmdbId: null, season: null, episode: null, title: null, year: null };
   const ym = clean.match(/\((19\d{2}|20\d{2})\)|(?:\s|^)(19\d{2}|20\d{2})(?:\s|$)/);
   if (ym)
     out.year = parseInt(ym[1] || ym[2], 10);
   const tmdbMatch2 = clean.match(/tmdb[_\s]?(\d+)/);
   if (tmdbMatch2) {
-    out.tmdbId = parseInt(tmdbMatch2[1], 10);
+    const tid = parseInt(tmdbMatch2[1], 10);
+    out.tmdbId = Number.isFinite(tid) && tid > 0 && tid <= 1e7 ? tid : null;
     const se = clean.match(/[Ss](\d{1,2})[_\s\-]?[Ee](\d{1,3})/);
     if (se) {
       out.season = parseInt(se[1], 10);
@@ -5583,6 +5584,54 @@ app.get("/debug/fixtitle", async (c) => {
     return c.json({ ok: true, checked: rows.length, fixed, fixes });
   } catch (e) {
     return c.json({ ok: false, error: String(e) }, 500);
+  }
+});
+app.get("/debug/tmdbsearch", async (c) => {
+  try {
+    const q = String(c.req.query("q") || "").trim();
+    const typ = String(c.req.query("type") || "movie");
+    if (!q || !["movie", "tv"].includes(typ))
+      return c.json({ error: "bad params" }, 400);
+    const key2 = c.env.TMDB_API_KEY;
+    if (!key2)
+      return c.json({ error: "no key" }, 500);
+    const r = await fetchJson(`https://api.themoviedb.org/3/search/${typ}?api_key=${key2}&query=${encodeURIComponent(q)}&language=en-US&page=1`);
+    const res = (r.json?.results ?? []).slice(0, 3).map((m) => ({
+      id: m.id,
+      title: m.title || m.name || "",
+      original: m.original_title || m.original_name || "",
+      year: String(m.release_date || m.first_air_date || "").slice(0, 4),
+      popularity: m.popularity ?? 0
+    }));
+    return c.json({ ok: true, results: res });
+  } catch (e) {
+    return c.json({ ok: false, error: String(e).slice(0, 120) }, 200);
+  }
+});
+app.get("/debug/tmdb/:type/:id", async (c) => {
+  try {
+    const t = c.req.param("type");
+    const id = parseInt(c.req.param("id"), 10);
+    if (!["movie", "tv"].includes(t) || !id)
+      return c.json({ error: "bad params" }, 400);
+    const key2 = c.env.TMDB_API_KEY;
+    if (!key2)
+      return c.json({ error: "no key" }, 500);
+    const r = await fetchJson(`https://api.themoviedb.org/3/${t}/${id}?api_key=${key2}&language=en-US`);
+    if (!r.ok)
+      return c.json({ ok: false }, 200);
+    return c.json({
+      ok: true,
+      id,
+      title: String(r.json?.title || r.json?.name || ""),
+      original: String(r.json?.original_title || r.json?.original_name || ""),
+      year: String(r.json?.release_date || r.json?.first_air_date || "").slice(0, 4),
+      poster: r.json?.poster_path ? "https://image.tmdb.org/t/p/w500" + String(r.json.poster_path) : "",
+      backdrop: r.json?.backdrop_path ? "https://image.tmdb.org/t/p/w1280" + String(r.json.backdrop_path) : "",
+      overview: String(r.json?.overview || "").slice(0, 600)
+    });
+  } catch (e) {
+    return c.json({ ok: false, error: String(e).slice(0, 120) }, 200);
   }
 });
 app.get("/debug/names", async (c) => {
