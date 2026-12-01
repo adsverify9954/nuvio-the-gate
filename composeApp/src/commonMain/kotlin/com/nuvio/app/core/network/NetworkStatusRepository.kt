@@ -2,6 +2,7 @@ package com.nuvio.app.core.network
 
 import androidx.compose.runtime.Composable
 import com.nuvio.app.features.addons.httpRequestRaw
+import com.nuvio.app.features.thegate.TheGateConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -134,6 +135,14 @@ object NetworkStatusRepository {
         val internetReachable = probePublicInternet()
         if (!internetReachable) {
             return NetworkCondition.NoInternet
+        }
+
+        // This fork's real backend is The Gate (Cloudflare Worker). Supabase
+        // config is often empty here, so Supabase-only probing made the app
+        // permanently show "ServersUnreachable" (search/New&Hot dead).
+        val gateReachable = probeReachable(TheGateConfig.RENDER_BACKEND_MANIFEST)
+        if (gateReachable) {
+            return NetworkCondition.Online
         }
 
         val supabaseReachable = SupabaseEndpointConfig.restEndpointUrls().any { url ->

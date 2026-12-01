@@ -2439,17 +2439,32 @@ app.get("/manifest.json", (c) => {
   });
 });
 
-app.get("/catalog/:type/:id.json", async (c) => {
+const catalogHandler = async (c: any) => {
   // catalog: stale sync BACKGROUND me chala kar turant fresh list serve karo.
   // (Sync ka wait karne se app ka 5s meta timeout miss ho jata tha.)
   if (await isSyncStale(c.env)) {
     c.executionCtx.waitUntil(triggerSync(c.env));
   }
   await ensureSchema(c.env.DB);
-  const type = c.req.param("type") as MediaType;
-  // NOTE: Hono `:id.json` param ka naam "id.json" hota hai — path se parse karo.
-  const id = c.req.path.match(/\/catalog\/(?:movie|series)\/([A-Za-z0-9_-]+)\.json$/)?.[1] ?? "series";
-  const q = c.req.query("q");
+  // Path: /catalog/{type}/{id}.json YA /catalog/{type}/{id}/{extra}.json (Stremio standard)
+  const pathTail = c.req.path.slice(c.req.path.indexOf("/catalog/") + "/catalog/".length);
+  const segs = pathTail.split("/").map((s: string) => s.replace(/\.json$/, ""));
+  const type = (segs[0] ?? "movie") as MediaType;
+  const id = segs[1] || "series";
+  // Stremio extra segment: "search=Jason%20Bourne&skip=0"
+  let extraQ: string | null = null;
+  if (segs.length > 2 && segs[2]) {
+    try {
+      const usp = new URLSearchParams(segs[2]);
+      extraQ = usp.get("search");
+    } catch {}
+    if (!extraQ) {
+      // kabhi-kabhi raw "search=..." decodeURIComponent ke bina aata hai
+      const m = segs[2].match(/(?:^|&)(?:search|q)=([^&]+)/);
+      if (m) { try { extraQ = decodeURIComponent(m[1]); } catch { extraQ = m[1]; } }
+    }
+  }
+  const q = c.req.query("q") ?? extraQ ?? undefined;
   const ckey = `cat:${type}:${id}:${q || ""}`;
   const cachedCat = catalogMemCache.get(ckey);
   if (cachedCat && Date.now() - cachedCat.at < 60_000) {
@@ -2517,7 +2532,11 @@ app.get("/catalog/:type/:id.json", async (c) => {
     } catch {}
   }
   return c.json({ metas });
-});
+};
+
+app.get("/catalog/:type/:id.json", catalogHandler);
+// Stremio standard search URL: /catalog/movie/movies/search=Jason.json
+app.get("/catalog/:type/:id/:extra.json", catalogHandler);
 
 app.get("/meta/:type/:id.json", async (c) => {
   try {
@@ -3786,6 +3805,23 @@ app.get("/debug/ufoinfo/:id", async (c) => {
       keys: d && typeof d === "object" ? Object.keys(d).slice(0, 20) : [],
       raw: JSON.stringify(j ?? {}).slice(0, 400),
     });
+  } catch (e) {
+    return c.json({ ok: false, error: String(e).slice(0, 120) }, 200);
+  }
+});
+
+app.get("/debug/ufolink/:id", async (c) => {
+  // UFOload playback link (dual-audio source verify). POST /links server-side.
+  try {
+    const id = String(c.req.param("id") || "").replace(/[^A-Za-z0-9]/g, "");
+    const key = c.env.UFOLOAD_API_KEY || c.env.UFOLOAD_KEY;
+    if (!id || !key) return c.json({ ok: false, error: "bad params" }, 400);
+    const r = await fetch("https://ufoload.com/api/v1/files/" + id + "/links", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + key, Accept: "application/json" },
+    });
+    const j: any = await r.json().catch(() => null);
+    return c.json({ ok: r.ok, status: r.status, playback: j?.playback || null, keys: j && typeof j === "object" ? Object.keys(j) : [] });
   } catch (e) {
     return c.json({ ok: false, error: String(e).slice(0, 120) }, 200);
   }

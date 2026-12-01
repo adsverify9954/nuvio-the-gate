@@ -4312,14 +4312,34 @@ app.get("/manifest.json", (c) => {
     behaviorHints: { adult: false, p2p: false }
   });
 });
-app.get("/catalog/:type/:id.json", async (c) => {
+var catalogHandler = /* @__PURE__ */ __name(async (c) => {
   if (await isSyncStale(c.env)) {
     c.executionCtx.waitUntil(triggerSync(c.env));
   }
   await ensureSchema(c.env.DB);
-  const type = c.req.param("type");
-  const id = c.req.path.match(/\/catalog\/(?:movie|series)\/([A-Za-z0-9_-]+)\.json$/)?.[1] ?? "series";
-  const q = c.req.query("q");
+  const pathTail = c.req.path.slice(c.req.path.indexOf("/catalog/") + "/catalog/".length);
+  const segs = pathTail.split("/").map((s) => s.replace(/\.json$/, ""));
+  const type = segs[0] ?? "movie";
+  const id = segs[1] || "series";
+  let extraQ = null;
+  if (segs.length > 2 && segs[2]) {
+    try {
+      const usp = new URLSearchParams(segs[2]);
+      extraQ = usp.get("search");
+    } catch {
+    }
+    if (!extraQ) {
+      const m = segs[2].match(/(?:^|&)(?:search|q)=([^&]+)/);
+      if (m) {
+        try {
+          extraQ = decodeURIComponent(m[1]);
+        } catch {
+          extraQ = m[1];
+        }
+      }
+    }
+  }
+  const q = c.req.query("q") ?? extraQ ?? void 0;
   const ckey = `cat:${type}:${id}:${q || ""}`;
   const cachedCat = catalogMemCache.get(ckey);
   if (cachedCat && Date.now() - cachedCat.at < 6e4) {
@@ -4398,7 +4418,9 @@ app.get("/catalog/:type/:id.json", async (c) => {
     }
   }
   return c.json({ metas });
-});
+}, "catalogHandler");
+app.get("/catalog/:type/:id.json", catalogHandler);
+app.get("/catalog/:type/:id/:extra.json", catalogHandler);
 app.get("/meta/:type/:id.json", async (c) => {
   try {
     await ensureSchema(c.env.DB);
@@ -5606,6 +5628,22 @@ app.get("/debug/ufoinfo/:id", async (c) => {
       keys: d && typeof d === "object" ? Object.keys(d).slice(0, 20) : [],
       raw: JSON.stringify(j ?? {}).slice(0, 400)
     });
+  } catch (e) {
+    return c.json({ ok: false, error: String(e).slice(0, 120) }, 200);
+  }
+});
+app.get("/debug/ufolink/:id", async (c) => {
+  try {
+    const id = String(c.req.param("id") || "").replace(/[^A-Za-z0-9]/g, "");
+    const key2 = c.env.UFOLOAD_API_KEY || c.env.UFOLOAD_KEY;
+    if (!id || !key2)
+      return c.json({ ok: false, error: "bad params" }, 400);
+    const r = await fetch("https://ufoload.com/api/v1/files/" + id + "/links", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + key2, Accept: "application/json" }
+    });
+    const j = await r.json().catch(() => null);
+    return c.json({ ok: r.ok, status: r.status, playback: j?.playback || null, keys: j && typeof j === "object" ? Object.keys(j) : [] });
   } catch (e) {
     return c.json({ ok: false, error: String(e).slice(0, 120) }, 200);
   }
