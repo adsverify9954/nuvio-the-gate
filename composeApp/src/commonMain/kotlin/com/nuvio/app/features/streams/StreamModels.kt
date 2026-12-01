@@ -17,6 +17,8 @@ data class StreamItem(
     val title: String? = null,
     val description: String? = null,
     val url: String? = null,
+    /** Optional external audio track URL (The Gate dual-audio: video + separate audio). */
+    val audioUrl: String? = null,
     val infoHash: String? = null,
     val fileIdx: Int? = null,
     val externalUrl: String? = null,

@@ -28,6 +28,8 @@ object StreamParser {
             val infoHash = obj.string("infoHash")
             val externalUrl = obj.string("externalUrl")
             val ytId = obj.string("ytId")?.trim()?.takeIf { it.isNotEmpty() }
+            val audioUrl = obj.string("audioUrl")
+                ?: (obj["behaviorHints"] as? JsonObject)?.string("audioUrl")
             val clientResolve = obj.objectValue("clientResolve")?.toClientResolve()
 
             // Must have at least one source or external target.
@@ -47,6 +49,7 @@ object StreamParser {
                 title = obj.string("title"),
                 description = obj.string("description") ?: obj.string("title"),
                 url = url,
+                audioUrl = audioUrl,
                 infoHash = infoHash,
                 fileIdx = obj.int("fileIdx"),
                 externalUrl = externalUrl,
