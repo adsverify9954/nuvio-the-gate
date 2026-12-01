@@ -678,6 +678,12 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                         val kitsuId = vid.removePrefix("kitsu:").substringBefore(':')
                         SkipIntroRepository.getSkipIntervalsForKitsu(kitsuId = kitsuId, episode = episode, imdbId = imdbFromContent, imdbSeason = season, imdbEpisode = episode)
                     }
+                    vid.startsWith("tmdb:") || parentMetaId.startsWith("tmdb:") -> {
+                        // The Gate content: worker /skip endpoint (AniSkip via Kitsu→MAL).
+                        val tmdbId = parentMetaId.removePrefix("tmdb:").substringBefore(':')
+                            .ifBlank { vid.removePrefix("tmdb:").substringBefore(':') }
+                        SkipIntroRepository.getTheGateSkipIntervals(tmdbId = tmdbId, season = season, episode = episode)
+                    }
                     else -> SkipIntroRepository.getSkipIntervals(
                         imdbId = vid.substringBefore(':').takeIf { it.startsWith("tt") },
                         season = season,

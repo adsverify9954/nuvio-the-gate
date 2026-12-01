@@ -1,9 +1,18 @@
 package com.nuvio.app.features.player.skip
 
+import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.thegate.TheGateConfig
 import com.nuvio.app.features.tmdb.TmdbService
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 object SkipIntroRepository {
 
@@ -13,6 +22,43 @@ object SkipIntroRepository {
 
     private val introDbConfigured: Boolean
         get() = IntroDbConfig.URL.isNotBlank()
+
+    /**
+     * The Gate (TMDB ids) skip intro: worker `/skip/<tmdbId>/<season>/<episode>` AniSkip
+     * times deta hai (Kitsu mappings se MAL id). The Gate content par IntroDB/Simkl
+     * pipeline available nahi hai, isliye ye dedicated source.
+     */
+    suspend fun getTheGateSkipIntervals(
+        tmdbId: String,
+        season: Int,
+        episode: Int,
+        requireSkipIntroEnabled: Boolean = true,
+    ): List<SkipInterval> {
+        if (requireSkipIntroEnabled && !PlayerSettingsRepository.uiState.value.skipIntroEnabled) {
+            return emptyList()
+        }
+        val cacheKey = "gate:$tmdbId:$season:$episode"
+        cache[cacheKey]?.let { return it }
+        val url = "${TheGateConfig.RENDER_BACKEND_BASE}/skip/$tmdbId/$season/$episode"
+        val response = runCatching {
+            httpRequestRaw(method = "GET", url = url, headers = emptyMap(), body = "")
+        }.getOrNull() ?: return emptyList()
+        if (response.status !in 200..299) return emptyList()
+        val root = runCatching {
+            Json.parseToJsonElement(response.body).jsonObject
+        }.getOrNull() ?: return emptyList()
+        val intervalsArray = root["intervals"] as? JsonArray ?: return emptyList()
+        val intervals = intervalsArray.mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val start = obj["startTime"]?.jsonPrimitive?.doubleOrNull ?: return@mapNotNull null
+            val end = obj["endTime"]?.jsonPrimitive?.doubleOrNull ?: return@mapNotNull null
+            if (end <= start) return@mapNotNull null
+            val type = obj["type"]?.jsonPrimitive?.contentOrNull ?: "op"
+            SkipInterval(startTime = start, endTime = end, type = type, provider = "thegate")
+        }
+        if (intervals.isNotEmpty()) cache[cacheKey] = intervals
+        return intervals
+    }
 
     suspend fun getMovieSkipIntervals(
         contentId: String?,

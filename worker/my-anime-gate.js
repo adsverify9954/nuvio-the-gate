@@ -2259,6 +2259,42 @@ async function kitsuGet(path) {
   }
 }
 __name(kitsuGet, "kitsuGet");
+async function kitsuMalId(title, season) {
+  try {
+    const j = await kitsuGet(`/anime?filter[text]=${encodeURIComponent(title)}&page[limit]=10&include=mappings`);
+    const data = Array.isArray(j?.data) ? j.data : [];
+    const inc = Array.isArray(j?.included) ? j.included : [];
+    const malById = /* @__PURE__ */ new Map();
+    for (const m of inc) {
+      if (m?.type !== "mappings")
+        continue;
+      if (String(m?.attributes?.externalSite || "") !== "myanimelist/anime")
+        continue;
+      const id = Number(m?.attributes?.externalId || 0);
+      if (id > 0)
+        malById.set(String(m.id), id);
+    }
+    const candidates = [];
+    for (const a of data) {
+      const rel = a?.relationships?.mappings?.data;
+      const ids = Array.isArray(rel) ? rel.map((r) => String(r?.id)) : [];
+      const mal = ids.map((id) => malById.get(id)).find((x) => !!x) || 0;
+      if (!mal)
+        continue;
+      const t = String(a?.attributes?.canonicalTitle || a?.attributes?.titles?.en || a?.attributes?.titles?.en_jp || "");
+      candidates.push({ mal, title: t });
+    }
+    if (!candidates.length)
+      return null;
+    const wantLater = season > 1;
+    const laterRe = /season\s*[2-9]|[2-9](st|nd|rd|th)\s*season|\bII\b|\bIII\b/i;
+    const pick = candidates.find((x) => wantLater ? laterRe.test(x.title) : !laterRe.test(x.title)) || candidates[0];
+    return pick?.mal || null;
+  } catch {
+    return null;
+  }
+}
+__name(kitsuMalId, "kitsuMalId");
 var tmdbSearchCache = /* @__PURE__ */ new Map();
 async function tmdbSearchTvId(env, name) {
   const key2 = name.toLowerCase().trim();
@@ -4519,6 +4555,50 @@ app.get("/api/stream/:id", async (c) => {
     });
   }
   return c.json({ streams });
+});
+app.get("/skip/:tmdbId/:season/:episode", async (c) => {
+  const tmdbId = parseInt(c.req.param("tmdbId"), 10) || 0;
+  const season = parseInt(c.req.param("season"), 10) || 0;
+  const episode = parseInt(c.req.param("episode"), 10) || 0;
+  if (!tmdbId || !season || !episode)
+    return c.json({ intervals: [] }, 200, GATE_RESOLVE_CORS);
+  const ckey = `skip:${tmdbId}:${season}:${episode}`;
+  if (!c.req.query("fresh")) {
+    try {
+      const row = await c.env.DB.prepare("SELECT value FROM sync_state WHERE key=?").bind(ckey).first();
+      if (row?.value)
+        return c.json(JSON.parse(String(row.value)), 200, GATE_RESOLVE_CORS);
+    } catch {
+    }
+  }
+  try {
+    const meta = await c.env.DB.prepare("SELECT title FROM media_items WHERE tmdb_id=? AND type='series' LIMIT 1").bind(tmdbId).first();
+    const title = String(meta?.title || "").trim();
+    if (!title)
+      return c.json({ intervals: [] }, 200, GATE_RESOLVE_CORS);
+    const malId = await kitsuMalId(title, season);
+    let intervals = [];
+    if (malId) {
+      const j = await fetchJson(`https://api.aniskip.com/v2/skip-times/${malId}/${episode}?types=op&types=ed&episodeLength=0`);
+      const results = Array.isArray(j.json?.results) ? j.json.results : [];
+      intervals = results.map((r) => ({
+        startTime: Number(r?.interval?.startTime || 0),
+        endTime: Number(r?.interval?.endTime || 0),
+        type: String(r?.skipType || "op"),
+        provider: "thegate"
+      })).filter((x) => x.endTime > x.startTime);
+    }
+    const payload = { tmdbId, season, episode, malId, intervals };
+    if (malId) {
+      try {
+        await c.env.DB.prepare("INSERT INTO sync_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(ckey, JSON.stringify(payload)).run();
+      } catch {
+      }
+    }
+    return c.json(payload, 200, GATE_RESOLVE_CORS);
+  } catch (e) {
+    return c.json({ intervals: [], error: String(e).slice(0, 120) }, 200, GATE_RESOLVE_CORS);
+  }
 });
 app.get("/manifest.json", (c) => {
   const origin = new URL(c.req.url).origin;
