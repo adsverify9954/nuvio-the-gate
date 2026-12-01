@@ -6,6 +6,7 @@ import kotlinx.serialization.json.Json
 @Serializable
 data class CachedStreamLink(
     val url: String = "",
+    val audioUrl: String? = null,
     val streamName: String,
     val addonName: String,
     val addonId: String,
@@ -64,9 +65,11 @@ object StreamLinkCacheRepository {
         contentLanguage: String? = null,
         addonLogo: String? = null,
         streamDescription: String? = null,
+        audioUrl: String? = null,
     ) {
         val entry = CachedStreamLink(
             url = url,
+            audioUrl = audioUrl,
             streamName = streamName,
             addonName = addonName,
             addonId = addonId,
