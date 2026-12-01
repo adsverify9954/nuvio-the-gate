@@ -34,7 +34,7 @@ internal fun PlayerScreenRuntime.playReplacementSource(stream: StreamItem, url: 
     stopActiveP2pStream()
     externalSubtitles = stream.externalSubtitles
     activeSourceUrl = url
-    activeSourceAudioUrl = null
+    activeSourceAudioUrl = stream.audioUrl
     activeSourceHeaders = sanitizePlaybackHeaders(stream.behaviorHints.proxyHeaders?.request)
     activeSourceResponseHeaders = sanitizePlaybackResponseHeaders(stream.behaviorHints.proxyHeaders?.response)
     activeStreamType = stream.streamType
