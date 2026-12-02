@@ -40,7 +40,7 @@ internal fun GlassBarSurface(hazeState: HazeState?, modifier: Modifier = Modifie
                     val fillAlpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && hazeState != null) {
                         0.55f
                     } else {
-                        0.94f
+                        1f
                     }
                     val fill = GlassSurfaceColor.copy(alpha = fillAlpha)
                     val edge = Brush.verticalGradient(
