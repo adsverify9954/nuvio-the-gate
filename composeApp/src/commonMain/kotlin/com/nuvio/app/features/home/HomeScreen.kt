@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -2058,17 +2059,24 @@ private fun HomeChipRow(
     ) {
         chips.forEach { (value, label) ->
             val active = selected == value
+            // OpenFlix glass chips: white 7% fill / 9% border; active 18% / 30%.
+            val shape = RoundedCornerShape(15.dp)
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(if (active) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color(0xFF1E1E1E))
+                    .clip(shape)
+                    .background(androidx.compose.ui.graphics.Color(if (active) 0x2EFFFFFF else 0x12FFFFFF))
+                    .border(
+                        width = 1.dp,
+                        color = androidx.compose.ui.graphics.Color(if (active) 0x4DFFFFFF else 0x17FFFFFF),
+                        shape = shape,
+                    )
                     .clickable { onSelect(value) }
                     .padding(horizontal = 18.dp, vertical = 8.dp),
             ) {
                 Text(
                     text = label,
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground,
+                    color = androidx.compose.ui.graphics.Color(0xFFF6F6F3),
                     fontWeight = FontWeight.SemiBold,
                 )
             }

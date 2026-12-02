@@ -19,17 +19,19 @@ data class ThemeColorPalette(
 object ThemeColors {
 
     val Gold = ThemeColorPalette(
-        secondary = Color(0xFFFFC300),
-        secondaryVariant = Color(0xFFE6B000),
-        accentGradient = listOf(Color(0xFFFFC300), Color(0xFFE6B000)),
-        nativeAccentHex = "#FFC300",
-        onSecondary = Color(0xFF000000),
-        onSecondaryVariant = Color(0xFF000000),
-        focusRing = Color(0xFFFFE259),
-        focusBackground = Color(0xFF332A00),
+        // OpenFlix "OLED-Black Cinema" palette:
+        // pure black bg, white primary action, glass chips, blue focus.
+        secondary = Color(0xFFF6F6F3),
+        secondaryVariant = Color(0xFFD9D9D6),
+        accentGradient = listOf(Color(0xFFF6F6F3), Color(0xFFD9D9D6)),
+        nativeAccentHex = "#F6F6F3",
+        onSecondary = Color(0xFF090D0E),
+        onSecondaryVariant = Color(0xFF090D0E),
+        focusRing = Color(0xFF0779FF),
+        focusBackground = Color(0xFF0B1624),
         background = Color(0xFF000000),
-        backgroundElevated = Color(0xFF111111),
-        backgroundCard = Color(0xFF111111),
+        backgroundElevated = Color(0xFF0B0D10),
+        backgroundCard = Color(0xFF14171C),
     )
 
     val Jade = ThemeColorPalette(
