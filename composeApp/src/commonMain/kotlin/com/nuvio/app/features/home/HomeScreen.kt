@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.clickable
@@ -1000,11 +1001,15 @@ fun HomeScreen(
             listState = homeListState,
         ) {
             item(key = "home_chips", contentType = "chips") {
-                HomeChipRow(
-                    selected = homeChip,
-                    sectionPadding = homeSectionPadding,
-                    onSelect = { homeChip = it },
-                )
+                // Sirf height reserve karta hai — visible chips neeche overlay me hain
+                // (hero ka top gradient list ke andar chips ko cover kar deta tha).
+                Box(Modifier.alpha(0f)) {
+                    HomeChipRow(
+                        selected = homeChip,
+                        sectionPadding = homeSectionPadding,
+                        onSelect = { homeChip = it },
+                    )
+                }
             }
             if (showHeroSlot && homeChip == "all") {
                 item(key = "home_hero", contentType = "hero") {
@@ -1221,6 +1226,13 @@ fun HomeScreen(
                 }
             }
         }
+        // Chips visible overlay — hero ka top gradient list ke andar inhe cover karta tha.
+        HomeChipRow(
+            selected = homeChip,
+            sectionPadding = homeSectionPadding,
+            onSelect = { homeChip = it },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
     }
 }
 private fun LazyListScope.homeContinueWatchingSections(
@@ -2019,6 +2031,7 @@ private fun HomeChipRow(
     selected: String,
     sectionPadding: Dp,
     onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val chips = listOf(
         "all" to stringResource(Res.string.home_chip_all),
@@ -2027,7 +2040,7 @@ private fun HomeChipRow(
         "anime" to stringResource(Res.string.home_chip_anime),
     )
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(horizontal = sectionPadding, vertical = 10.dp),

@@ -35,7 +35,14 @@ internal fun GlassBarSurface(hazeState: HazeState?, modifier: Modifier = Modifie
             modifier
                 .then(if (hazeState != null) Modifier.barBackdrop(hazeState) else Modifier)
                 .drawWithCache {
-                    val fill = GlassSurfaceColor.copy(alpha = if (hazeState != null) 0.55f else 0.82f)
+                    // API < 33 par real blur nahi milta — 0.55 alpha se content text
+                    // nav ke peeche se dikhta tha (bleed). Solid-ish fallback.
+                    val fillAlpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && hazeState != null) {
+                        0.55f
+                    } else {
+                        0.94f
+                    }
+                    val fill = GlassSurfaceColor.copy(alpha = fillAlpha)
                     val edge = Brush.verticalGradient(
                         listOf(Color.White.copy(alpha = 0.27f), Color.White.copy(alpha = 0.02f)),
                     )
