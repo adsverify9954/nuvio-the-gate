@@ -291,7 +291,8 @@ private fun NuvioShelfSectionHeader(
                 text = title,
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = tokens.colors.textPrimary,
+                // OpenFlix row heading: muted grey (#8B8B8B family).
+                color = tokens.colors.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

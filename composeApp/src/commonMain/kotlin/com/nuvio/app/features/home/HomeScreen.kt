@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Alignment
@@ -45,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
@@ -2049,14 +2051,29 @@ private fun HomeChipRow(
         "series" to stringResource(Res.string.home_chip_series),
         "anime" to stringResource(Res.string.home_chip_anime),
     )
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = sectionPadding, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .statusBarsPadding(),
     ) {
+        // OpenFlix header: "Home" 28sp bold, left 13dp.
+        Text(
+            text = stringResource(Res.string.compose_nav_home),
+            modifier = Modifier.padding(start = 13.dp, top = 8.dp),
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.3).sp,
+            ),
+            color = androidx.compose.ui.graphics.Color(0xFFF6F6F3),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = sectionPadding, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
         chips.forEach { (value, label) ->
             val active = selected == value
             // OpenFlix glass chips: white 7% fill / 9% border; active 18% / 30%.
@@ -2080,6 +2097,7 @@ private fun HomeChipRow(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
+        }
         }
     }
 }
