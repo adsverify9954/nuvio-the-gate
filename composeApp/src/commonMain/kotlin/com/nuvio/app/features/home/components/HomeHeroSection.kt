@@ -369,10 +369,10 @@ fun HomeHeroSection(
                                 },
                             color = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
-                            shape = RoundedCornerShape(4.dp),
+                            shape = RoundedCornerShape(40.dp),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 32.dp, vertical = 12.dp),
+                                modifier = Modifier.padding(horizontal = 28.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {

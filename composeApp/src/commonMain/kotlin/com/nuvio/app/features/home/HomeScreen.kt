@@ -2051,53 +2051,32 @@ private fun HomeChipRow(
         "series" to stringResource(Res.string.home_chip_series),
         "anime" to stringResource(Res.string.home_chip_anime),
     )
-    Column(
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .padding(horizontal = sectionPadding, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // OpenFlix header: "Home" 28sp bold, left 13dp.
-        Text(
-            text = stringResource(Res.string.compose_nav_home),
-            modifier = Modifier.padding(start = 13.dp, top = 8.dp),
-            style = MaterialTheme.typography.headlineSmall.copy(
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.3).sp,
-            ),
-            color = androidx.compose.ui.graphics.Color(0xFFF6F6F3),
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = sectionPadding, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
         chips.forEach { (value, label) ->
             val active = selected == value
-            // OpenFlix glass chips: white 7% fill / 9% border; active 18% / 30%.
-            val shape = RoundedCornerShape(15.dp)
+            // Nuvio style: white primary pill for active, dark surface for inactive.
+            val shape = RoundedCornerShape(18.dp)
             Box(
                 modifier = Modifier
                     .clip(shape)
-                    .background(androidx.compose.ui.graphics.Color(if (active) 0x2EFFFFFF else 0x12FFFFFF))
-                    .border(
-                        width = 1.dp,
-                        color = androidx.compose.ui.graphics.Color(if (active) 0x4DFFFFFF else 0x17FFFFFF),
-                        shape = shape,
-                    )
+                    .background(if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
                     .clickable { onSelect(value) }
                     .padding(horizontal = 18.dp, vertical = 8.dp),
             ) {
                 Text(
                     text = label,
                     style = MaterialTheme.typography.titleSmall,
-                    color = androidx.compose.ui.graphics.Color(0xFFF6F6F3),
+                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-        }
         }
     }
 }

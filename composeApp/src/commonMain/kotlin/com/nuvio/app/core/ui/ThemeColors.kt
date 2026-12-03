@@ -19,19 +19,20 @@ data class ThemeColorPalette(
 object ThemeColors {
 
     val Gold = ThemeColorPalette(
-        // OpenFlix "OLED-Black Cinema" palette:
-        // pure black bg, white primary action, glass chips, blue focus.
-        secondary = Color(0xFFF6F6F3),
-        secondaryVariant = Color(0xFFD9D9D6),
-        accentGradient = listOf(Color(0xFFF6F6F3), Color(0xFFD9D9D6)),
-        nativeAccentHex = "#F6F6F3",
-        onSecondary = Color(0xFF090D0E),
-        onSecondaryVariant = Color(0xFF090D0E),
-        focusRing = Color(0xFF0779FF),
-        focusBackground = Color(0xFF0B1624),
-        background = Color(0xFF000000),
-        backgroundElevated = Color(0xFF0B0D10),
-        backgroundCard = Color(0xFF14171C),
+        // Official Nuvio default look (cmp-rewrite "White"): clean white action,
+        // neutral charcoal surfaces. Gold theme ab isi neutral palette ko mirror
+        // karta hai taaki saved-theme users ko bhi official UI mile.
+        secondary = Color(0xFFF5F5F5),
+        secondaryVariant = Color(0xFFE0E0E0),
+        accentGradient = listOf(Color(0xFFF5F5F5), Color(0xFFE0E0E0)),
+        nativeAccentHex = "#F5F5F5",
+        onSecondary = Color(0xFF111111),
+        onSecondaryVariant = Color(0xFF111111),
+        focusRing = Color(0xFFFFFFFF),
+        focusBackground = Color(0xFF303030),
+        background = Color(0xFF0D0D0D),
+        backgroundElevated = Color(0xFF1A1A1A),
+        backgroundCard = Color(0xFF222222),
     )
 
     val Jade = ThemeColorPalette(
